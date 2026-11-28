@@ -154,6 +154,7 @@ final class RegistrationFieldTest extends ModuleTestCase
     {
         return [
             'name' => 'Persona de ejemplo',
+            'display_name' => 'Ejemplo',
             'email' => 'persona@example.com',
             'password' => 'secret-password-123',
             'password_confirmation' => 'secret-password-123',
