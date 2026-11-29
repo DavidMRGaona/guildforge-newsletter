@@ -19,6 +19,7 @@ use Modules\Newsletter\Domain\ValueObjects\MailchimpApiKey;
 use Modules\Newsletter\Infrastructure\Providers\Mailchimp\MailchimpProvider;
 use Modules\Newsletter\NewsletterServiceProvider;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionClassConstant;
 use Tests\TestCase;
 
 final class MailchimpProviderTest extends TestCase
@@ -228,8 +229,9 @@ final class MailchimpProviderTest extends TestCase
             $this->assertSame(MailchimpProvider::CONNECT_TIMEOUT_SECONDS, $options['connect_timeout']);
         }
 
-        $this->assertLessThanOrEqual(5, MailchimpProvider::TIMEOUT_SECONDS);
-        $this->assertLessThanOrEqual(3, MailchimpProvider::CONNECT_TIMEOUT_SECONDS);
+        // Read at run time: static analysis knows the constants and would take these checks for granted
+        $this->assertLessThanOrEqual(5, (new ReflectionClassConstant(MailchimpProvider::class, 'TIMEOUT_SECONDS'))->getValue());
+        $this->assertLessThanOrEqual(3, (new ReflectionClassConstant(MailchimpProvider::class, 'CONNECT_TIMEOUT_SECONDS'))->getValue());
     }
 
     /**
