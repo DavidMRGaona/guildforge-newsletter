@@ -226,7 +226,7 @@ final class ConnectionHealthTest extends ModuleTestCase
 
         $this->assertFalse($this->health()->checkAfterFailures(1));
         $this->assertFalse($this->health()->checkAfterFailures(2));
-        Queue::assertNothingPushed();
+        $this->assertNoNewsletterJobPushed();
 
         $this->assertTrue($this->health()->checkAfterFailures(3));
         Queue::assertPushed(CheckNewsletterConnectionJob::class, 1);

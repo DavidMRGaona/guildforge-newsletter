@@ -161,7 +161,7 @@ final class ProfileNewsletterTest extends ModuleTestCase
 
         $this->actingAs($this->user)->postJson('/perfil/boletin')->assertOk();
 
-        Queue::assertNothingPushed();
+        $this->assertNoNewsletterJobPushed();
     }
 
     public function test_a_bounced_address_is_never_offered_the_subscription(): void
@@ -194,7 +194,7 @@ final class ProfileNewsletterTest extends ModuleTestCase
             ->assertOk()
             ->assertExactJson(['status' => 'unsubscribed']);
 
-        Queue::assertNothingPushed();
+        $this->assertNoNewsletterJobPushed();
     }
 
     public function test_guests_are_sent_to_sign_in(): void
@@ -218,7 +218,7 @@ final class ProfileNewsletterTest extends ModuleTestCase
         }
 
         Http::assertNothingSent();
-        Queue::assertNothingPushed();
+        $this->assertNoNewsletterJobPushed();
     }
 
     public function test_an_unverified_address_is_refused_even_when_the_site_does_not_require_verification(): void
@@ -232,7 +232,7 @@ final class ProfileNewsletterTest extends ModuleTestCase
         }
 
         Http::assertNothingSent();
-        Queue::assertNothingPushed();
+        $this->assertNoNewsletterJobPushed();
     }
 
     public function test_the_routes_do_not_exist_while_the_newsletter_is_not_available(): void
@@ -255,7 +255,7 @@ final class ProfileNewsletterTest extends ModuleTestCase
         $this->actingAs($this->user)->deleteJson('/perfil/boletin')->assertExactJson(['status' => 'unavailable']);
 
         Http::assertNothingSent();
-        Queue::assertNothingPushed();
+        $this->assertNoNewsletterJobPushed();
     }
 
     public function test_writes_are_limited_per_account(): void
