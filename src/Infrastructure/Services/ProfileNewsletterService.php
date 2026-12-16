@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Newsletter\Infrastructure\Services;
 
+use App\Application\Analytics\Services\UsagePublisherInterface;
 use App\Application\Impersonation\Services\ImpersonationContextInterface;
 use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Contracts\Cache\Repository as Cache;
@@ -13,6 +14,8 @@ use Modules\Newsletter\Application\Services\NewsletterProviderInterface;
 use Modules\Newsletter\Application\Services\ProfileNewsletterServiceInterface;
 use Modules\Newsletter\Application\Services\SubscriptionRequesterInterface;
 use Modules\Newsletter\Domain\Enums\ProfileNewsletterState;
+use Modules\Newsletter\Domain\Enums\SubscriptionPlacement;
+use Modules\Newsletter\Infrastructure\Analytics\NewsletterUsageEvents;
 use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
 use Modules\Newsletter\Infrastructure\Jobs\UnsubscribeFromNewsletterJob;
 use SensitiveParameter;
@@ -35,6 +38,7 @@ final readonly class ProfileNewsletterService implements ProfileNewsletterServic
         private Dispatcher $bus,
         private Cache $cache,
         private ImpersonationContextInterface $impersonation,
+        private UsagePublisherInterface $usage,
     ) {}
 
     public function state(string $userId, #[SensitiveParameter] string $email): ProfileNewsletterState
@@ -74,6 +78,7 @@ final readonly class ProfileNewsletterService implements ProfileNewsletterServic
         }
 
         $this->subscriptions->request($email, $name);
+        $this->usage->record(NewsletterUsageEvents::REQUESTED, ['placement' => SubscriptionPlacement::Profile]);
         // What the provider will answer once the job ran: the confirmation email is on its way
         $this->markJoinedAgain($email);
         $this->remember(self::key($userId, $email), ProfileNewsletterState::Pending, self::PENDING_SECONDS);
@@ -91,6 +96,8 @@ final readonly class ProfileNewsletterService implements ProfileNewsletterServic
 
         $this->bus->dispatch(new UnsubscribeFromNewsletterJob($userId, $email, Carbon::now()->getTimestampMs()));
         $this->remember(self::key($userId, $email), ProfileNewsletterState::Unsubscribed);
+        // Only what is done from the profile: the provider's own links never reach the site
+        $this->usage->record(NewsletterUsageEvents::CANCELLED);
 
         return ProfileNewsletterState::Unsubscribed;
     }

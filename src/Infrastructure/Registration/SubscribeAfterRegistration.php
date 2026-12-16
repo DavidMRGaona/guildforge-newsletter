@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Newsletter\Infrastructure\Registration;
 
+use App\Application\Analytics\Services\UsagePublisherInterface;
 use App\Domain\Entities\User;
 use App\Domain\Events\RegistrationFieldsSubmitted;
 use App\Domain\Repositories\UserRepositoryInterface;
@@ -12,6 +13,8 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Support\Facades\Log;
 use Modules\Newsletter\Application\Services\NewsletterAvailabilityInterface;
 use Modules\Newsletter\Application\Services\SubscriptionRequesterInterface;
+use Modules\Newsletter\Domain\Enums\SubscriptionPlacement;
+use Modules\Newsletter\Infrastructure\Analytics\NewsletterUsageEvents;
 use Throwable;
 
 /**
@@ -30,6 +33,7 @@ final class SubscribeAfterRegistration implements ShouldQueue
         private readonly SubscriptionRequesterInterface $subscriptions,
         private readonly NewsletterAvailabilityInterface $availability,
         private readonly UserRepositoryInterface $users,
+        private readonly UsagePublisherInterface $usage,
     ) {}
 
     public function handle(RegistrationFieldsSubmitted $event): void
@@ -51,5 +55,7 @@ final class SubscribeAfterRegistration implements ShouldQueue
         }
 
         $this->subscriptions->request($user->email(), $user->name());
+        // Queued: recorded as the system, which is what it is. Only after the request was made
+        $this->usage->record(NewsletterUsageEvents::REQUESTED, ['placement' => SubscriptionPlacement::Registration]);
     }
 }

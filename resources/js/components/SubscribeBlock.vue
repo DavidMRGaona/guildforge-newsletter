@@ -20,6 +20,6 @@ const tone = computed<'default' | 'dark'>(() => (inFooter.value ? 'dark' : 'defa
 
 <template>
     <div data-newsletter-subscribe>
-        <SubscribeForm v-bind="$props" :tone="tone" :compact="inFooter" />
+        <SubscribeForm v-bind="$props" :tone="tone" :compact="inFooter" :placement="placement" />
     </div>
 </template>

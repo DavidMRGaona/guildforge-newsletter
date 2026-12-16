@@ -23,7 +23,7 @@ const { t } = useI18n();
         <p class="mt-3 text-base text-base-secondary">{{ t('newsletter.subscribe.page_intro') }}</p>
 
         <div class="mt-8 rounded-lg bg-surface p-6 shadow-md dark:shadow-none">
-            <SubscribeForm v-bind="form" />
+            <SubscribeForm v-bind="form" placement="page" />
         </div>
     </div>
 </template>

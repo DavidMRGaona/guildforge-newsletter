@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Newsletter\Http\Controllers;
 
+use App\Application\Analytics\Services\UsagePublisherInterface;
 use App\Application\Seo\DTOs\SeoPageDTO;
 use App\Application\Seo\Services\SeoMetadataFactoryInterface;
 use Illuminate\Http\JsonResponse;
@@ -13,6 +14,7 @@ use Inertia\Inertia;
 use Inertia\Response;
 use Modules\Newsletter\Application\Services\SubscriptionRequesterInterface;
 use Modules\Newsletter\Http\Requests\SubscribeRequest;
+use Modules\Newsletter\Infrastructure\Analytics\NewsletterUsageEvents;
 use Modules\Newsletter\Http\SubscribeFormProps;
 
 /**
@@ -26,6 +28,7 @@ final readonly class NewsletterController
     public function __construct(
         private SubscribeFormProps $form,
         private SeoMetadataFactoryInterface $seo,
+        private UsagePublisherInterface $usage,
     ) {}
 
     public function show(Request $request): Response
@@ -43,6 +46,8 @@ final readonly class NewsletterController
     {
         if (! $request->isTrapped()) {
             $subscriptions->request($request->subscriberEmail(), $request->subscriberName());
+            // Only the surface it came from: never the address, the name or the outcome
+            $this->usage->record(NewsletterUsageEvents::REQUESTED, ['placement' => $request->placement()]);
         }
 
         $message = (string) __('newsletter::messages.subscribe.check_your_email');
