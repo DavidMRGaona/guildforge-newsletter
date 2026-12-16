@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Newsletter;
 
+use App\Application\Analytics\DTOs\UsageEventDefinitionDTO;
 use App\Application\Authorization\Services\AuthorizationServiceInterface;
 use App\Application\Impersonation\Services\ImpersonationContextInterface;
 use App\Application\Knowledge\Contracts\KnowledgeCapabilityInterface;
@@ -32,6 +33,7 @@ use Modules\Newsletter\Application\Services\SubscriptionRequesterInterface;
 use Modules\Newsletter\Console\Commands\CheckConnectionCommand;
 use Modules\Newsletter\Filament\Pages\NewsletterSettingsPage;
 use Modules\Newsletter\Filament\SiteBlocks\SubscribeSiteBlock;
+use Modules\Newsletter\Infrastructure\Analytics\NewsletterUsageEvents;
 use Modules\Newsletter\Infrastructure\Knowledge\NewsletterAvailableCapability;
 use Modules\Newsletter\Infrastructure\Providers\ConfiguredNewsletterProvider;
 use Modules\Newsletter\Infrastructure\Providers\NewsletterProviderFactory;
@@ -173,6 +175,17 @@ final class NewsletterServiceProvider extends ModuleServiceProvider
                 site: true,
             ),
         ];
+    }
+
+    /**
+     * Two events, both from the server (core#943): a subscription asked for, with where from, and a
+     * cancellation from the profile.
+     *
+     * @return list<UsageEventDefinitionDTO>
+     */
+    public function registerUsageEvents(): array
+    {
+        return NewsletterUsageEvents::definitions();
     }
 
     /**

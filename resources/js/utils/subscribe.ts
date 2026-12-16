@@ -1,6 +1,6 @@
 import { VERIFICATION_REQUIRED_ERROR } from '@/composables/useVerificationGate';
 import { csrfHeaders, isCsrfFailure } from '@/utils/csrf';
-import type { SubscribeField, SubscribeResult } from '../types/subscribe';
+import type { SubscribeField, SubscribePlacement, SubscribeResult } from '../types/subscribe';
 
 export interface SubscribePayload {
     email: string;
@@ -8,6 +8,8 @@ export interface SubscribePayload {
     consent: boolean;
     /** The trap field: people never see it, so it stays empty */
     website: string;
+    /** Where the form is drawn; only counted on the server */
+    placement?: SubscribePlacement;
 }
 
 const FIELDS: readonly SubscribeField[] = ['email', 'name', 'consent'];

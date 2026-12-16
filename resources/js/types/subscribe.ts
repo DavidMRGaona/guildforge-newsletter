@@ -19,6 +19,9 @@ export interface SubscribeFormProps {
     name: string | null;
 }
 
+/** Where a form is drawn, told to the server only to count what is used (never who) */
+export type SubscribePlacement = 'footer' | 'popup' | 'link_page' | 'page';
+
 /** The fields whose errors the server sends back */
 export type SubscribeField = 'email' | 'name' | 'consent';
 

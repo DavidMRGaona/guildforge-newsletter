@@ -4,7 +4,7 @@ import { computed, nextTick, reactive, ref, useId } from 'vue';
 import { useI18n } from 'vue-i18n';
 import BaseButton from '@/components/ui/BaseButton.vue';
 import { useVerificationGate } from '@/composables/useVerificationGate';
-import type { SubscribeField, SubscribeFormProps } from '../types/subscribe';
+import type { SubscribeField, SubscribeFormProps, SubscribePlacement } from '../types/subscribe';
 import { submitSubscription } from '../utils/subscribe';
 
 /**
@@ -19,9 +19,11 @@ const props = withDefaults(
             tone?: 'default' | 'dark';
             /** Footer variant: a one-line email row, small consent text with the policy link inside it */
             compact?: boolean;
+            /** Where it is drawn: sent with the form so the site knows which surface is used */
+            placement?: SubscribePlacement;
         }
     >(),
-    { tone: 'default', compact: false }
+    { tone: 'default', compact: false, placement: undefined }
 );
 
 const { t } = useI18n();
@@ -125,6 +127,7 @@ async function submit(): Promise<void> {
         name: props.showName ? fields.name.trim() : '',
         consent: fields.consent,
         website: fields.website,
+        placement: props.placement,
     });
 
     sending.value = false;

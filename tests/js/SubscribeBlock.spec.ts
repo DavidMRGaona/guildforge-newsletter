@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { computed, defineComponent, h, provide, type PropType, type VNode } from 'vue';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import SubscribeBlock from '../../resources/js/components/SubscribeBlock.vue';
 import { SITE_BLOCK_PLACEMENT } from '@/composables/useSiteBlockPlacement';
 import type { SiteBlockPlacement } from '@/types/siteBlocks';
@@ -74,6 +74,38 @@ describe('SubscribeBlock', () => {
         });
 
         expect(wrapper.get('input[type="email"]').classes()).toContain('bg-surface');
+    });
+
+    describe('the placement it counts', () => {
+        let fetchMock: ReturnType<typeof vi.fn>;
+
+        beforeEach(() => {
+            fetchMock = vi.fn().mockResolvedValue(
+                new Response(JSON.stringify({ message: 'ok' }), {
+                    status: 200,
+                    headers: { 'Content-Type': 'application/json' },
+                })
+            );
+            vi.stubGlobal('fetch', fetchMock);
+        });
+
+        afterEach(() => {
+            vi.unstubAllGlobals();
+        });
+
+        it.each<SiteBlockPlacement>(['footer', 'popup', 'link_page'])(
+            'sends %s with the form',
+            async (placement) => {
+                const wrapper = mount(Harness, { props: { placement } });
+                await wrapper.get('input[type="email"]').setValue('ana@example.com');
+                await wrapper.get('input[type="checkbox"]').setValue(true);
+                await wrapper.get('form').trigger('submit');
+                await flushPromises();
+
+                const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+                expect(JSON.parse(String(init.body))).toMatchObject({ placement });
+            }
+        );
     });
 
     describe('compact in the footer (newsletter#17)', () => {

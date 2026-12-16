@@ -181,6 +181,17 @@ El alta se pide a Mailchimp en un trabajo en cola, `SubscribeToNewsletterJob`:
 
 **Casilla del registro** (`newsletter.subscribe`, contrato de campos del registro del core): «Quiero recibir el boletín», siempre desmarcada y solo disponible mientras lo esté el boletín. Si se marca, `SubscribeAfterRegistration` (en cola, `afterCommit`) lee la cuenta por su id, vuelve a comprobar la disponibilidad y pide el alta con `SubscriptionRequesterInterface`, que manda la confirmación de Mailchimp.
 
+## Eventos de uso (analítica)
+
+Con la analítica de uso del core activada (core ≥ 3.105.0), el módulo declara dos eventos con `registerUsageEvents()` y los lanza desde el servidor con `UsagePublisherInterface::record()` (después del commit; nada durante una impersonación, con «no rastrear» o con la analítica apagada). Nunca llevan la dirección de correo, el nombre, el hash del suscriptor ni ningún identificador: solo un valor cerrado.
+
+| Evento | Propiedades | Cuándo |
+|--------|-------------|--------|
+| `newsletter.subscription.requested` | `placement`: `footer`, `popup`, `link_page`, `page`, `profile`, `registration` u `other` | Se pide un alta. Formulario web: tras `SubscriptionRequesterInterface::request()` en `NewsletterController::store`, nunca con el campo trampa relleno ni desde el trabajo en cola. El navegador manda `placement` (el bloque, con `useSiteBlockPlacement()`; la página `/newsletter`, con `page`); si falta o no es uno de esos cuatro, cuenta como `other`. Perfil: solo si el estado cambia de verdad a «pendiente» (`profile`). Casilla del registro: solo si se pidió el alta (`registration`; el listener va en cola: se registra como el sistema cuando lo ejecuta un worker; con la cola `sync`, como el visitante de la petición del registro) |
+| `newsletter.subscription.cancelled` | ninguna | Baja desde el perfil, solo si había una suscripción que cancelar. **Cuenta solo las bajas hechas desde el perfil**: los enlaces de baja del proveedor nunca llegan a la web |
+
+No hay evento de confirmación: la confirmación ocurre en la página del proveedor y la web no la ve (no hay webhook). `/perfil/*` nunca se mide, así que los eventos del perfil salen con la dirección fija del módulo. Cambiar el nombre de un evento rompe los paneles que se apoyan en él.
+
 ## Seguridad
 
 - El email, el nombre y la clave llevan `#[\SensitiveParameter]` en el proveedor, en `SubscriberHash`, en `MailchimpApiKey`, en el trabajo de alta y en quien lo encola, así que no salen en las trazas aunque `zend.exception_ignore_args` esté desactivado.

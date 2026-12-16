@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Newsletter\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Modules\Newsletter\Domain\Enums\SubscriptionPlacement;
 use Modules\Newsletter\Http\SubscribeFormProps;
 
 /**
@@ -29,6 +30,7 @@ final class SubscribeRequest extends FormRequest
             'email' => ['required', 'string', 'email:rfc', 'max:254'],
             'name' => ['nullable', 'string', 'max:'.SubscribeFormProps::NAME_MAX_LENGTH],
             'consent' => ['accepted'],
+            'placement' => ['nullable', 'string', 'in:'.implode(',', SubscriptionPlacement::sentByTheForm())],
         ];
     }
 
@@ -54,6 +56,19 @@ final class SubscribeRequest extends FormRequest
     }
 
     /**
+     * The placement is only counted: one nobody offers never costs a person their subscription, it
+     * is counted as `other`.
+     */
+    protected function prepareForValidation(): void
+    {
+        $placement = $this->input('placement');
+
+        if ($placement !== null && SubscriptionPlacement::fromForm($placement) === SubscriptionPlacement::Other) {
+            $this->merge(['placement' => null]);
+        }
+    }
+
+    /**
      * A trapped request is not validated: the controller answers it like any other.
      */
     public function validateResolved(): void
@@ -68,6 +83,11 @@ final class SubscribeRequest extends FormRequest
     public function isTrapped(): bool
     {
         return $this->filled(self::TRAP_FIELD);
+    }
+
+    public function placement(): SubscriptionPlacement
+    {
+        return SubscriptionPlacement::fromForm($this->input('placement'));
     }
 
     public function subscriberEmail(): string
