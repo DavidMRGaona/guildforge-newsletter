@@ -118,6 +118,16 @@ final class UsageEventsTest extends ModuleTestCase
         $this->usage->assertRecorded(self::REQUESTED, ['placement' => 'other']);
     }
 
+    public function test_an_unknown_placement_is_never_the_reason_for_a_validation_error(): void
+    {
+        $this->postJson('/newsletter', $this->form(['placement' => 'sidebar', 'consent' => false]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['consent'])
+            ->assertJsonMissingValidationErrors(['placement']);
+
+        $this->usage->assertNothingRecorded();
+    }
+
     public function test_the_honeypot_records_nothing(): void
     {
         $this->postJson('/newsletter', $this->form(['website' => 'https://spam.example', 'placement' => 'footer']))->assertOk();

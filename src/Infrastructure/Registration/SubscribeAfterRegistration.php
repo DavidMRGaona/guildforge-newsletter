@@ -55,7 +55,7 @@ final class SubscribeAfterRegistration implements ShouldQueue
         }
 
         $this->subscriptions->request($user->email(), $user->name());
-        // Queued: recorded as the system, which is what it is. Only after the request was made
+        // Recorded as the system when a queue worker runs it; with the sync queue, as the visitor of the registration request. Only after the request was made
         $this->usage->record(NewsletterUsageEvents::REQUESTED, ['placement' => SubscriptionPlacement::Registration]);
     }
 }
