@@ -114,7 +114,7 @@ final class SubscribeTest extends ModuleTestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors([$field]);
 
-        Queue::assertNothingPushed();
+        $this->assertNoNewsletterJobPushed();
     }
 
     /**
@@ -147,7 +147,7 @@ final class SubscribeTest extends ModuleTestCase
             ->assertOk()
             ->assertExactJson(['message' => self::CHECK_YOUR_EMAIL]);
 
-        Queue::assertNothingPushed();
+        $this->assertNoNewsletterJobPushed();
     }
 
     /**
@@ -174,7 +174,7 @@ final class SubscribeTest extends ModuleTestCase
 
         $this->postJson('/newsletter', $this->form($changes))->assertNotFound();
 
-        Queue::assertNothingPushed();
+        $this->assertNoNewsletterJobPushed();
     }
 
     /**
@@ -208,7 +208,7 @@ final class SubscribeTest extends ModuleTestCase
             ->assertOk()
             ->assertExactJson(['message' => self::CHECK_YOUR_EMAIL]);
 
-        Queue::assertNothingPushed();
+        $this->assertNoNewsletterJobPushed();
     }
 
     public function test_someone_who_must_verify_their_email_first_is_stopped(): void
@@ -221,7 +221,7 @@ final class SubscribeTest extends ModuleTestCase
             ->assertForbidden()
             ->assertJsonPath('error', 'email_verification_required');
 
-        Queue::assertNothingPushed();
+        $this->assertNoNewsletterJobPushed();
     }
 
     public function test_guests_are_not_asked_to_verify_anything(): void

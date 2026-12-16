@@ -116,7 +116,7 @@ final class RegistrationFieldTest extends ModuleTestCase
         $this->app->make(SubscribeAfterRegistration::class)->handle(new RegistrationFieldsSubmitted($user->id, [self::KEY => false]));
         $this->app->make(SubscribeAfterRegistration::class)->handle(new RegistrationFieldsSubmitted($user->id, []));
 
-        Queue::assertNothingPushed();
+        $this->assertNoNewsletterJobPushed();
     }
 
     public function test_nothing_is_asked_when_the_newsletter_stopped_being_available_in_the_meantime(): void
@@ -127,14 +127,14 @@ final class RegistrationFieldTest extends ModuleTestCase
 
         $this->app->make(SubscribeAfterRegistration::class)->handle(new RegistrationFieldsSubmitted($user->id, [self::KEY => true]));
 
-        Queue::assertNothingPushed();
+        $this->assertNoNewsletterJobPushed();
     }
 
     public function test_nothing_is_asked_for_an_account_that_no_longer_exists(): void
     {
         $this->app->make(SubscribeAfterRegistration::class)->handle(new RegistrationFieldsSubmitted('00000000-0000-7000-8000-000000000000', [self::KEY => true]));
 
-        Queue::assertNothingPushed();
+        $this->assertNoNewsletterJobPushed();
     }
 
     public function test_the_listener_uses_the_requester_that_skips_impersonations(): void
