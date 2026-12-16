@@ -63,7 +63,7 @@ final class SubscribeRequest extends FormRequest
     {
         $placement = $this->input('placement');
 
-        if ($placement !== null && ! (is_string($placement) && in_array($placement, SubscriptionPlacement::sentByTheForm(), true))) {
+        if ($placement !== null && SubscriptionPlacement::fromForm($placement) === SubscriptionPlacement::Other) {
             $this->merge(['placement' => null]);
         }
     }

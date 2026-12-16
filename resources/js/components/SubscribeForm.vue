@@ -23,7 +23,7 @@ const props = withDefaults(
             placement?: SubscribePlacement;
         }
     >(),
-    { tone: 'default', compact: false }
+    { tone: 'default', compact: false, placement: undefined }
 );
 
 const { t } = useI18n();

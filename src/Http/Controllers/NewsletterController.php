@@ -14,8 +14,8 @@ use Inertia\Inertia;
 use Inertia\Response;
 use Modules\Newsletter\Application\Services\SubscriptionRequesterInterface;
 use Modules\Newsletter\Http\Requests\SubscribeRequest;
-use Modules\Newsletter\Infrastructure\Analytics\NewsletterUsageEvents;
 use Modules\Newsletter\Http\SubscribeFormProps;
+use Modules\Newsletter\Infrastructure\Analytics\NewsletterUsageEvents;
 
 /**
  * The /newsletter page and the form that every surface sends. Neither exists while the newsletter
