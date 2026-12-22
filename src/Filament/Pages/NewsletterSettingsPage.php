@@ -270,6 +270,7 @@ final class NewsletterSettingsPage extends Page implements HasForms
             ->label(__('newsletter::messages.erasures.panel.give_up'))
             ->icon('heroicon-o-check-circle')
             ->color('danger')
+            ->outlined()
             ->visible(fn (): bool => $this->erasures()->failed > 0)
             ->requiresConfirmation()
             ->modalHeading(__('newsletter::messages.erasures.panel.give_up_heading'))
