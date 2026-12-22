@@ -10,6 +10,8 @@ export interface ProfileNewsletter {
     verified: boolean;
     /** Where to verify it */
     verifyUrl: string;
+    /** Mailchimp's own form, for when no confirmation email arrives */
+    signupUrl?: string | null;
 }
 
 export type ProfileNewsletterResult =

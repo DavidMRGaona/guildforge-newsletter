@@ -4,12 +4,8 @@ declare(strict_types=1);
 
 namespace Modules\Newsletter\Infrastructure\Providers\Mailchimp;
 
-use App\Application\Impersonation\Services\ImpersonationContextInterface;
-use Closure;
-use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Modules\Newsletter\Application\DTOs\ConnectionCheckResultDTO;
 use Modules\Newsletter\Application\Services\NewsletterProviderInterface;
@@ -17,9 +13,9 @@ use Modules\Newsletter\Domain\Enums\ConnectionFailure;
 use Modules\Newsletter\Domain\Enums\SubscribeOutcome;
 use Modules\Newsletter\Domain\Enums\SubscriptionStatus;
 use Modules\Newsletter\Domain\Exceptions\NewsletterProviderException;
-use Modules\Newsletter\Domain\ValueObjects\MailchimpApiKey;
 use Modules\Newsletter\Domain\ValueObjects\MailchimpListId;
 use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
+use Modules\Newsletter\Infrastructure\Support\SubscriberFingerprint;
 use SensitiveParameter;
 use Throwable;
 
@@ -33,27 +29,22 @@ use Throwable;
  * bring it back.
  *
  * Addresses and names are #[SensitiveParameter], so stack traces (which print arguments where
- * zend.exception_ignore_args is off) never show them. Neither addresses nor response bodies (Mailchimp repeats the address in its error details) are
- * ever logged: only the subscriber hash, the operation, the HTTP status and Mailchimp's title.
+ * zend.exception_ignore_args is off) never show them. MailchimpClient sends every request and
+ * decides what is logged.
  */
 final readonly class MailchimpProvider implements NewsletterProviderInterface
 {
-    public const int TIMEOUT_SECONDS = 5;
-
-    public const int CONNECT_TIMEOUT_SECONDS = 3;
-
-    /** Mailchimp ignores the user name of basic authentication; the key is the password */
-    private const string AUTH_USER = 'guildforge';
-
     /** The most lists Mailchimp returns in one page */
     private const int LIST_PAGE_SIZE = 1000;
+
+    /** Not in its documentation: SubscribeToNewsletterJob also knows the ones deleted lately */
+    private const string DELETED_FOR_GOOD = 'Forgotten Email Not Subscribed';
 
     /** Statuses a member can be put back to pending from */
     private const array REACTIVABLE = ['unsubscribed', 'archived', 'transactional'];
 
     public function __construct(
-        private ImpersonationContextInterface $impersonation,
-        private MailchimpApiKey $apiKey,
+        private MailchimpClient $client,
         private ?string $listId,
     ) {}
 
@@ -69,7 +60,7 @@ final readonly class MailchimpProvider implements NewsletterProviderInterface
 
         if ($current === 'cleaned') {
             Log::info('Newsletter: a bounced address asked to join again; Mailchimp does not let it back', [
-                'subscriber_hash' => $hash->value(),
+                'subscriber' => SubscriberFingerprint::forLog($hash),
             ]);
 
             return SubscribeOutcome::NotReactivable;
@@ -77,7 +68,7 @@ final readonly class MailchimpProvider implements NewsletterProviderInterface
 
         // A status this module does not know: better nothing than a wrong change
         if ($current !== null && ! in_array($current, self::REACTIVABLE, true)) {
-            throw $this->failure(ConnectionFailure::RequestFailed, 'subscribe', $hash, title: 'Unknown member status');
+            throw $this->client->failure(ConnectionFailure::RequestFailed, 'subscribe', $hash, title: 'Unknown member status');
         }
 
         $body = ['email_address' => trim($email), 'status_if_new' => 'pending'];
@@ -94,18 +85,26 @@ final readonly class MailchimpProvider implements NewsletterProviderInterface
             $body['merge_fields'] = ['FNAME' => mb_substr($name, 0, 100)];
         }
 
-        $response = $this->send('subscribe', $hash, fn (PendingRequest $request): Response => $request->put($this->memberPath($listId, $hash), $body));
+        $response = $this->client->send('subscribe', $hash, fn (PendingRequest $request): Response => $request->put($this->memberPath($listId, $hash), $body));
+
+        if ($response->status() === 400 && $this->client->title($response) === self::DELETED_FOR_GOOD) {
+            Log::info('Newsletter: an address deleted for good asked to join again; Mailchimp only takes it back through its own form', [
+                'subscriber' => SubscriberFingerprint::forLog($hash),
+            ]);
+
+            return SubscribeOutcome::DeletedForGood;
+        }
 
         if ($response->status() === 400) {
             Log::warning('Newsletter: Mailchimp refused the address', [
-                'subscriber_hash' => $hash->value(),
-                'title' => $this->title($response),
+                'subscriber' => SubscriberFingerprint::forLog($hash),
+                'title' => $this->client->title($response),
             ]);
 
             return SubscribeOutcome::Rejected;
         }
 
-        $this->assertSuccessful($response, 'subscribe', $hash);
+        $this->client->assertSuccessful($response, 'subscribe', $hash);
 
         return SubscribeOutcome::ConfirmationRequested;
     }
@@ -134,14 +133,14 @@ final readonly class MailchimpProvider implements NewsletterProviderInterface
             return;
         }
 
-        $response = $this->send('unsubscribe', $hash, fn (PendingRequest $request): Response => $request->patch(
+        $response = $this->client->send('unsubscribe', $hash, fn (PendingRequest $request): Response => $request->patch(
             $this->memberPath($listId, $hash),
             ['status' => 'unsubscribed'],
         ));
 
         // Deleted in the meantime: nothing left to unsubscribe
         if ($response->status() !== 404) {
-            $this->assertSuccessful($response, 'unsubscribe', $hash);
+            $this->client->assertSuccessful($response, 'unsubscribe', $hash);
         }
     }
 
@@ -162,19 +161,19 @@ final readonly class MailchimpProvider implements NewsletterProviderInterface
 
     private function checkOrFail(): ConnectionCheckResultDTO
     {
-        $this->assertNotImpersonating('check connection');
+        $this->client->assertNotImpersonating('check connection');
 
-        $response = $this->send('check connection', null, fn (PendingRequest $request): Response => $request->get('/lists', [
-            'fields' => 'lists.id,lists.name',
+        $response = $this->client->send('check connection', null, fn (PendingRequest $request): Response => $request->get('/lists', [
+            'fields' => 'lists.id,lists.name,lists.subscribe_url_long',
             'count' => self::LIST_PAGE_SIZE,
         ]));
 
         // A 404 on the lists themselves is not a missing list: something else is wrong
         if ($response->status() === 404) {
-            throw $this->failure(ConnectionFailure::RequestFailed, 'check connection', null, 404);
+            throw $this->client->failure(ConnectionFailure::RequestFailed, 'check connection', null, 404);
         }
 
-        $this->assertSuccessful($response, 'check connection', null);
+        $this->client->assertSuccessful($response, 'check connection', null);
 
         $lists = $this->lists($response);
 
@@ -182,7 +181,31 @@ final readonly class MailchimpProvider implements NewsletterProviderInterface
             return new ConnectionCheckResultDTO(ConnectionFailure::ListNotFound, $lists);
         }
 
-        return new ConnectionCheckResultDTO(null, $lists);
+        return new ConnectionCheckResultDTO(null, $lists, $this->signupUrl($response));
+    }
+
+    /**
+     * Mailchimp's own form for the list. It goes into the site's pages, so only a plain https address.
+     */
+    private function signupUrl(Response $response): ?string
+    {
+        foreach ((array) $response->json('lists') as $item) {
+            $url = is_array($item) && ($item['id'] ?? null) === $this->listId ? $item['subscribe_url_long'] ?? null : null;
+
+            if (is_string($url)) {
+                return $this->isPlainHttps($url) ? $url : null;
+            }
+        }
+
+        return null;
+    }
+
+    private function isPlainHttps(string $url): bool
+    {
+        $parts = parse_url($url);
+
+        return is_array($parts) && ($parts['scheme'] ?? null) === 'https' && isset($parts['host'])
+            && ! isset($parts['user']) && filter_var($url, FILTER_VALIDATE_URL) !== false && strlen($url) <= 2048;
     }
 
     /**
@@ -190,92 +213,26 @@ final readonly class MailchimpProvider implements NewsletterProviderInterface
      */
     private function memberStatus(string $listId, SubscriberHash $hash, string $operation): ?string
     {
-        $response = $this->send($operation, $hash, fn (PendingRequest $request): Response => $request->get($this->memberPath($listId, $hash)));
+        $response = $this->client->send($operation, $hash, fn (PendingRequest $request): Response => $request->get($this->memberPath($listId, $hash)));
 
         if ($response->status() === 404) {
             return null;
         }
 
-        $this->assertSuccessful($response, $operation, $hash);
+        $this->client->assertSuccessful($response, $operation, $hash);
 
         $status = $response->json('status');
 
         if (! is_string($status) || $status === '') {
-            throw $this->failure(ConnectionFailure::RequestFailed, $operation, $hash, $response->status());
+            throw $this->client->failure(ConnectionFailure::RequestFailed, $operation, $hash, $response->status());
         }
 
         return $status;
     }
 
-    /**
-     * @param  Closure(PendingRequest): Response  $call
-     */
-    private function send(string $operation, ?SubscriberHash $hash, Closure $call): Response
-    {
-        $this->assertNotImpersonating($operation);
-
-        try {
-            return $call(
-                Http::baseUrl($this->apiKey->baseUrl())
-                    ->withBasicAuth(self::AUTH_USER, $this->apiKey->value())
-                    ->acceptJson()
-                    ->asJson()
-                    ->connectTimeout(self::CONNECT_TIMEOUT_SECONDS)
-                    ->timeout(self::TIMEOUT_SECONDS),
-            );
-        } catch (ConnectionException $e) {
-            throw $this->failure(ConnectionFailure::Unreachable, $operation, $hash, null, $e);
-        }
-    }
-
-    private function assertSuccessful(Response $response, string $operation, ?SubscriberHash $hash): void
-    {
-        if ($response->successful()) {
-            return;
-        }
-
-        $status = $response->status();
-
-        $failure = match (true) {
-            $status === 401, $status === 403 => ConnectionFailure::InvalidApiKey,
-            $status === 404 => ConnectionFailure::ListNotFound,
-            $status === 429, $status >= 500 => ConnectionFailure::Unreachable,
-            default => ConnectionFailure::RequestFailed,
-        };
-
-        throw $this->failure($failure, $operation, $hash, $status, title: $this->title($response));
-    }
-
-    private function failure(
-        ConnectionFailure $failure,
-        string $operation,
-        ?SubscriberHash $hash,
-        ?int $status = null,
-        ?Throwable $previous = null,
-        ?string $title = null,
-    ): NewsletterProviderException {
-        Log::warning('Newsletter: Mailchimp request failed', array_filter([
-            'operation' => $operation,
-            'failure' => $failure->value,
-            'status' => $status,
-            'title' => $title,
-            'subscriber_hash' => $hash?->value(),
-        ], static fn (mixed $value): bool => $value !== null));
-
-        return NewsletterProviderException::because($failure, $operation, $status, $previous);
-    }
-
-    private function assertNotImpersonating(string $operation): void
-    {
-        // Mailchimp is outside the rolled back transaction of an impersonation (core#569)
-        if ($this->impersonation->isActive()) {
-            throw NewsletterProviderException::because(ConnectionFailure::Impersonation, $operation);
-        }
-    }
-
     private function listOrFail(string $operation): string
     {
-        $this->assertNotImpersonating($operation);
+        $this->client->assertNotImpersonating($operation);
 
         if ($this->listId === null) {
             throw NewsletterProviderException::because(ConnectionFailure::NotConfigured, $operation);
@@ -287,17 +244,6 @@ final readonly class MailchimpProvider implements NewsletterProviderInterface
     private function memberPath(string $listId, SubscriberHash $hash): string
     {
         return '/lists/'.$listId.'/members/'.$hash->value();
-    }
-
-    /**
-     * Mailchimp's short error title ("Member Exists", "API Key Invalid"). The detail is never
-     * read: it often repeats the address.
-     */
-    private function title(Response $response): ?string
-    {
-        $title = $response->json('title');
-
-        return is_string($title) ? mb_substr($title, 0, 100) : null;
     }
 
     /**

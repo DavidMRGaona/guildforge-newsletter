@@ -34,6 +34,7 @@ return [
             'api_key_stored' => 'Hay una clave guardada, que no se vuelve a mostrar. Déjalo vacío para conservarla o escribe otra para cambiarla.',
             'server' => 'Sale de la clave: lo que va tras el último guion.',
             'list' => 'Pulsa "Probar conexión" para cargar las listas de la cuenta.',
+            'list_changed' => 'La copia y el borrado de los datos de una persona solo miran la lista guardada aquí. Si cambias de lista, quien siga en la anterior queda fuera: bórrala o vacíala en Mailchimp.',
             'consent_text' => 'Acompaña a la casilla que hay que marcar para suscribirse.',
             'privacy_url' => 'Una dirección completa (https://…) o una ruta de esta web (/privacidad).',
         ],
@@ -63,6 +64,7 @@ return [
             'list_not_found' => 'Falta elegir la lista o ya no existe en la cuenta.',
             'request_failed' => 'Mailchimp ha rechazado la petición.',
             'not_configured' => 'Faltan la clave de API o la lista.',
+            'unreadable_record' => 'No se puede leer a quién había que borrar porque cambió la clave de la aplicación. Hay que borrarlo a mano en Mailchimp.',
             'impersonation' => 'No se llama a Mailchimp mientras impersonas a otra cuenta.',
         ],
 
@@ -97,6 +99,30 @@ return [
                 'body' => 'La conexión con Mailchimp funciona, pero ya van varias altas seguidas rechazadas. El boletín sigue visible en la web.',
                 'hint' => 'Suele pasar cuando la lista de Mailchimp tiene campos obligatorios (en la audiencia) que el formulario no pide. Revisa esos campos en Mailchimp y haz una alta de prueba.',
             ],
+        ],
+    ],
+
+    'erasures' => [
+        'label' => 'Personas por borrar en Mailchimp',
+        'description' => 'Aviso, para quien configura el boletín, cuando no se consigue borrar de Mailchimp a quien ha pedido que se borren sus datos.',
+        'mandatory_reason' => 'Hay datos de una persona que ya deberían estar borrados.',
+        'notice' => '{1} Queda :count persona por borrar en Mailchimp|[2,*] Quedan :count personas por borrar en Mailchimp',
+        'mail' => [
+            'body' => '{1} Se han borrado los datos de :count persona en la web, pero Mailchimp todavía la guarda en la lista del boletín.|[2,*] Se han borrado los datos de :count personas en la web, pero Mailchimp todavía las guarda en la lista del boletín.',
+            'hint' => 'La web lo intenta cada hora. Si no se resuelve solo, revisa la clave y la lista en los ajustes del boletín.',
+        ],
+        'panel' => [
+            'heading' => '{1} Queda :count persona por borrar en Mailchimp|[2,*] Quedan :count personas por borrar en Mailchimp',
+            'since' => 'Sus datos ya se han borrado en la web. La más antigua espera desde el :date. La web lo intenta cada hora.',
+            'reason' => 'Último intento: :reason',
+            'retry' => 'Reintentar ahora',
+            'retrying' => 'Se está intentando otra vez',
+            'retrying_body' => 'Vuelve a abrir la página en unos minutos para ver si queda alguien.',
+            'give_up' => 'Dar por borradas',
+            'give_up_heading' => '{1} Dar por borrada a :count persona|[0,*] Dar por borradas a :count personas',
+            'give_up_description' => 'La web dejará de intentar borrarlas y no podrá volver a hacerlo. Úsalo solo si ya no están en Mailchimp, por ejemplo porque la cuenta o la lista ya no existen. Si llega alguna más mientras tanto, seguirá pendiente.',
+            'give_up_confirmation' => 'He comprobado que ya no están en Mailchimp',
+            'gave_up' => '{0} No había ninguna que dar por borrada|{1} Se ha dado por borrada :count persona|[2,*] Se han dado por borradas :count personas',
         ],
     ],
 

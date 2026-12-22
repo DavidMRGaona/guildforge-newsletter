@@ -6,26 +6,25 @@ namespace Modules\Newsletter\Domain\Exceptions;
 
 use Modules\Newsletter\Domain\Enums\ConnectionFailure;
 use RuntimeException;
-use Throwable;
 
 /**
  * The provider could not do what was asked. The message never carries an address or a key: it
- * names the operation and the HTTP status at most.
+ * names the operation and the HTTP status at most. There is never a previous exception: the one of
+ * the HTTP client names the URL, which holds the hash of the address, and a retried job logs both.
  */
 final class NewsletterProviderException extends RuntimeException
 {
     private function __construct(
         public readonly ConnectionFailure $failure,
         string $message,
-        ?Throwable $previous = null,
     ) {
-        parent::__construct($message, 0, $previous);
+        parent::__construct($message);
     }
 
-    public static function because(ConnectionFailure $failure, string $operation, ?int $status = null, ?Throwable $previous = null): self
+    public static function because(ConnectionFailure $failure, string $operation, ?int $status = null): self
     {
         $detail = $status === null ? '' : " (HTTP {$status})";
 
-        return new self($failure, "Newsletter provider: {$operation} failed: {$failure->value}{$detail}", $previous);
+        return new self($failure, "Newsletter provider: {$operation} failed: {$failure->value}{$detail}");
     }
 }

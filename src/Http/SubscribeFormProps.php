@@ -20,7 +20,7 @@ final readonly class SubscribeFormProps
     ) {}
 
     /**
-     * @return array{action: string, intro: ?string, buttonLabel: ?string, showName: bool, consentText: string, privacyUrl: ?string, email: ?string, name: ?string}
+     * @return array{action: string, intro: ?string, buttonLabel: ?string, showName: bool, consentText: string, privacyUrl: ?string, signupUrl: ?string, email: ?string, name: ?string}
      */
     public function for(?Authenticatable $user, ?string $intro = null, ?string $buttonLabel = null, bool $showName = true): array
     {
@@ -33,6 +33,7 @@ final readonly class SubscribeFormProps
             'showName' => $showName,
             'consentText' => $this->text($settings->consentText) ?? (string) __('newsletter::messages.settings.consent_default'),
             'privacyUrl' => $this->text($settings->privacyUrl),
+            'signupUrl' => $settings->signupUrl,
             'email' => $this->text(data_get($user, 'email')),
             'name' => $showName ? $this->text(mb_substr((string) data_get($user, 'name'), 0, self::NAME_MAX_LENGTH)) : null,
         ];

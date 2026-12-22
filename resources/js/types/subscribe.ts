@@ -14,6 +14,11 @@ export interface SubscribeFormProps {
     consentText: string;
     /** `https://…` or a path of this site */
     privacyUrl: string | null;
+    /**
+     * Mailchimp's own form for the list: the only way back for an address whose data was erased.
+     * Offered to everybody alike, so it says nothing about the address typed
+     */
+    signupUrl?: string | null;
     /** The address of whoever is signed in */
     email: string | null;
     name: string | null;

@@ -25,6 +25,9 @@ enum ConnectionFailure: string
     /** No key or no list saved */
     case NotConfigured = 'not_configured';
 
+    /** What a pending erasure keeps cannot be decrypted any more (the application key changed) */
+    case UnreadableRecord = 'unreadable_record';
+
     /** An administrator is impersonating someone: nothing leaves the site during the request */
     case Impersonation = 'impersonation';
 }

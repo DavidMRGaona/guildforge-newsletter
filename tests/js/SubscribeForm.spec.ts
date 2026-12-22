@@ -195,6 +195,20 @@ describe('SubscribeForm', () => {
         expect(wrapper.find('form').exists()).toBe(true);
     });
 
+    it('offers the form of Mailchimp to everybody once sent, when there is one', async () => {
+        const url = 'https://example.us21.list-manage.com/subscribe?u=1&id=2';
+        fetchMock.mockResolvedValue(answer(200, { message: CHECK }));
+        const wrapper = mountForm({ signupUrl: url });
+        expect(wrapper.find('[data-subscribe-hosted]').exists()).toBe(false);
+
+        await fillAndSend(wrapper);
+
+        const link = wrapper.get('[data-subscribe-hosted] a');
+        expect(link.attributes('href')).toBe(url);
+        expect(link.attributes('rel')).toBe('noopener noreferrer');
+        expect(document.activeElement).toBe(wrapper.get('[data-subscribe-done]').element);
+    });
+
     it('points to the verification notice when the server asks to verify the email first', async () => {
         fetchMock.mockResolvedValue(answer(403, { error: 'email_verification_required' }));
         const wrapper = mountForm();

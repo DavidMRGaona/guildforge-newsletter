@@ -23,6 +23,8 @@ const { t } = useI18n();
 const status = ref<ProfileNewsletterStatus | 'loading'>('loading');
 const failure = ref<'too_many' | 'expired' | 'verify_email' | 'failed' | null>(null);
 const sending = ref(false);
+/** Asked to join on this visit: only then does «if it does not arrive» mean anything */
+const asked = ref(false);
 /** The line that tells the status: it takes the focus when the pressed button goes away. */
 const statusLine = useTemplateRef<HTMLElement>('statusLine');
 
@@ -59,6 +61,7 @@ async function change(method: 'POST' | 'DELETE'): Promise<void> {
     }
 
     sending.value = true;
+    asked.value = method === 'POST';
     apply(await requestProfileNewsletter(props.profileNewsletter.endpoint, method));
     sending.value = false;
 
@@ -127,6 +130,26 @@ onMounted(load);
                 <BaseButton v-else-if="status === 'unavailable'" variant="outline" @click="load">
                     {{ t('newsletter.profile.retry') }}
                 </BaseButton>
+
+                <p
+                    v-if="
+                        profileNewsletter.signupUrl &&
+                        (status === 'pending' || (asked && status === 'unsubscribed'))
+                    "
+                    class="text-sm text-base-secondary"
+                    data-testid="newsletter-hosted"
+                >
+                    {{ t('newsletter.subscribe.no_mail') }}
+                    <a
+                        :href="profileNewsletter.signupUrl"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        :class="LINK_CLASS"
+                    >
+                        {{ t('newsletter.subscribe.hosted_form') }}
+                        <span class="sr-only">{{ t('newsletter.subscribe.new_tab') }}</span>
+                    </a>
+                </p>
 
                 <p v-if="failure" role="alert" class="text-sm text-red-700 dark:text-red-400">
                     {{ t(`newsletter.profile.errors.${failure}`) }}

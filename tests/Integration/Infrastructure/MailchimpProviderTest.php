@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Newsletter\Tests\Integration\Infrastructure;
 
 use App\Application\Impersonation\Services\ImpersonationContextInterface;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
@@ -16,7 +17,9 @@ use Modules\Newsletter\Domain\Enums\SubscribeOutcome;
 use Modules\Newsletter\Domain\Enums\SubscriptionStatus;
 use Modules\Newsletter\Domain\Exceptions\NewsletterProviderException;
 use Modules\Newsletter\Domain\ValueObjects\MailchimpApiKey;
-use Modules\Newsletter\Infrastructure\Providers\Mailchimp\MailchimpProvider;
+use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
+use Modules\Newsletter\Infrastructure\Providers\Mailchimp\MailchimpClient;
+use Modules\Newsletter\Infrastructure\Support\SubscriberFingerprint;
 use Modules\Newsletter\NewsletterServiceProvider;
 use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionClassConstant;
@@ -134,7 +137,7 @@ final class MailchimpProviderTest extends TestCase
         Http::assertNotSent(fn (Request $request): bool => $request->method() === 'PUT');
     }
 
-    public function test_a_cleaned_address_cannot_be_reactivated_and_only_its_hash_is_logged(): void
+    public function test_a_cleaned_address_cannot_be_reactivated_and_only_its_fingerprint_is_logged(): void
     {
         Http::fake([$this->memberUrl() => Http::response(['status' => 'cleaned', 'email_address' => self::EMAIL], 200)]);
 
@@ -142,10 +145,29 @@ final class MailchimpProviderTest extends TestCase
 
         $this->assertSame(SubscribeOutcome::NotReactivable, $outcome);
         Http::assertNotSent(fn (Request $request): bool => $request->method() === 'PUT');
-        $this->assertLoggedOnlyTheHash();
+        $this->assertLoggedOnlyTheFingerprint();
     }
 
     public function test_an_address_mailchimp_rejects_is_reported_without_the_address(): void
+    {
+        Http::fake([
+            $this->memberUrl() => Http::sequence()
+                ->push(['status' => 404], 404)
+                ->push([
+                    'status' => 400,
+                    'title' => 'Invalid Resource',
+                    'detail' => self::EMAIL.' was permanently deleted and cannot be re-imported.',
+                ], 400),
+        ]);
+
+        $outcome = $this->provider()->subscribe(self::EMAIL);
+
+        $this->assertSame(SubscribeOutcome::Rejected, $outcome);
+        $this->assertLoggedOnlyTheFingerprint();
+        $this->assertStringContainsString('Invalid Resource', implode("\n", $this->logged));
+    }
+
+    public function test_an_address_deleted_for_good_is_told_apart(): void
     {
         Http::fake([
             $this->memberUrl() => Http::sequence()
@@ -159,9 +181,8 @@ final class MailchimpProviderTest extends TestCase
 
         $outcome = $this->provider()->subscribe(self::EMAIL);
 
-        $this->assertSame(SubscribeOutcome::Rejected, $outcome);
-        $this->assertLoggedOnlyTheHash();
-        $this->assertStringContainsString('Forgotten Email Not Subscribed', implode("\n", $this->logged));
+        $this->assertSame(SubscribeOutcome::DeletedForGood, $outcome);
+        $this->assertLoggedOnlyTheFingerprint();
     }
 
     public function test_an_unreachable_server_is_a_typed_error(): void
@@ -190,7 +211,7 @@ final class MailchimpProviderTest extends TestCase
         Http::fake([$this->memberUrl() => Http::response(['status' => $status, 'detail' => self::EMAIL], $status)]);
 
         $this->assertFailure($failure, fn () => $this->provider()->subscribe(self::EMAIL));
-        $this->assertLoggedOnlyTheHash();
+        $this->assertLoggedOnlyTheFingerprint();
     }
 
     public function test_a_missing_list_is_reported_when_adding(): void
@@ -225,13 +246,13 @@ final class MailchimpProviderTest extends TestCase
         $this->assertCount(2, $sent);
 
         foreach ($sent as $options) {
-            $this->assertSame(MailchimpProvider::TIMEOUT_SECONDS, $options['timeout']);
-            $this->assertSame(MailchimpProvider::CONNECT_TIMEOUT_SECONDS, $options['connect_timeout']);
+            $this->assertSame(MailchimpClient::TIMEOUT_SECONDS, $options['timeout']);
+            $this->assertSame(MailchimpClient::CONNECT_TIMEOUT_SECONDS, $options['connect_timeout']);
         }
 
         // Read at run time: static analysis knows the constants and would take these checks for granted
-        $this->assertLessThanOrEqual(5, (new ReflectionClassConstant(MailchimpProvider::class, 'TIMEOUT_SECONDS'))->getValue());
-        $this->assertLessThanOrEqual(3, (new ReflectionClassConstant(MailchimpProvider::class, 'CONNECT_TIMEOUT_SECONDS'))->getValue());
+        $this->assertLessThanOrEqual(5, (new ReflectionClassConstant(MailchimpClient::class, 'TIMEOUT_SECONDS'))->getValue());
+        $this->assertLessThanOrEqual(3, (new ReflectionClassConstant(MailchimpClient::class, 'CONNECT_TIMEOUT_SECONDS'))->getValue());
     }
 
     /**
@@ -409,6 +430,21 @@ final class MailchimpProviderTest extends TestCase
         $this->assertSame(ConnectionFailure::Unreachable, $this->provider()->checkConnection()->failure);
     }
 
+    public function test_the_check_brings_the_form_of_the_chosen_list_only_when_it_is_a_web_address(): void
+    {
+        $url = 'https://example.us21.list-manage.com/subscribe?u=1&id=2';
+
+        foreach ([$url => $url, 'http://example.com' => null, 'javascript:alert(1)' => null, 'https://user@example.com' => null] as $sent => $kept) {
+            Http::swap(new Factory);
+            Http::fake([self::BASE.'/lists*' => Http::response(['lists' => [
+                ['id' => 'other1', 'name' => 'Otra', 'subscribe_url_long' => 'https://other.example.com'],
+                ['id' => self::LIST, 'name' => 'Socios', 'subscribe_url_long' => $sent],
+            ]])]);
+
+            $this->assertSame($kept, $this->provider()->checkConnection()->signupUrl);
+        }
+    }
+
     public function test_the_check_ignores_malformed_lists(): void
     {
         Http::fake([self::BASE.'/lists*' => Http::response(['lists' => [
@@ -465,12 +501,14 @@ final class MailchimpProviderTest extends TestCase
         }
     }
 
-    private function assertLoggedOnlyTheHash(): void
+    private function assertLoggedOnlyTheFingerprint(): void
     {
         $log = implode("\n", $this->logged);
 
         $this->assertNotSame('', $log, 'Something should have been logged');
-        $this->assertStringContainsString(md5(strtolower(self::EMAIL)), $log);
+        $this->assertStringContainsString(SubscriberFingerprint::forLog(SubscriberHash::fromEmail(self::EMAIL)), $log);
+        // Whoever has a list of addresses could recognise one by its MD5
+        $this->assertStringNotContainsString(md5(strtolower(self::EMAIL)), $log);
         $this->assertStringNotContainsStringIgnoringCase(self::EMAIL, $log);
         $this->assertStringNotContainsString('fakemailchimpkey', $log);
     }

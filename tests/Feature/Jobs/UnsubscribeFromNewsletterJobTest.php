@@ -12,10 +12,12 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Mockery;
 use Modules\Newsletter\Domain\Enums\ProfileNewsletterState;
+use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
 use Modules\Newsletter\Infrastructure\Jobs\ForgetsFailedJobCopy;
 use Modules\Newsletter\Infrastructure\Jobs\SubscribeToNewsletterJob;
 use Modules\Newsletter\Infrastructure\Jobs\UnsubscribeFromNewsletterJob;
 use Modules\Newsletter\Infrastructure\Services\ProfileNewsletterService;
+use Modules\Newsletter\Infrastructure\Support\SubscriberFingerprint;
 use Modules\Newsletter\Tests\Support\ConfiguresNewsletter;
 use RuntimeException;
 use Tests\Support\Modules\ModuleTestCase;
@@ -62,7 +64,7 @@ final class UnsubscribeFromNewsletterJobTest extends ModuleTestCase
         Http::assertSent(fn (Request $request): bool => $request->method() === 'PATCH' && $request['status'] === 'unsubscribed');
     }
 
-    public function test_a_failure_that_will_not_pass_is_logged_with_the_hash_only_and_forgets_the_remembered_status(): void
+    public function test_a_failure_that_will_not_pass_is_logged_with_the_fingerprint_only_and_forgets_the_remembered_status(): void
     {
         $log = Log::spy();
         $key = ProfileNewsletterService::key(self::USER, self::EMAIL);
@@ -72,11 +74,12 @@ final class UnsubscribeFromNewsletterJobTest extends ModuleTestCase
         UnsubscribeFromNewsletterJob::dispatchSync(self::USER, self::EMAIL);
 
         $this->assertNull(Cache::get($key));
-        $log->shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []): bool => str_contains(json_encode($context, JSON_THROW_ON_ERROR), md5(self::EMAIL)))->atLeast()->once();
+        $log->shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []): bool => str_contains(json_encode($context, JSON_THROW_ON_ERROR), SubscriberFingerprint::forLog(SubscriberHash::fromEmail(self::EMAIL))))->atLeast()->once();
+        $log->shouldNotHaveReceived('warning', [Mockery::any(), Mockery::on(fn (array $context): bool => str_contains(json_encode($context, JSON_THROW_ON_ERROR), md5(self::EMAIL)))]);
         $log->shouldNotHaveReceived('warning', [Mockery::on(fn (string $message): bool => str_contains($message, 'ana@')), Mockery::any()]);
     }
 
-    public function test_the_safety_net_logs_the_hash_and_forgets_the_remembered_status(): void
+    public function test_the_safety_net_logs_the_fingerprint_and_forgets_the_remembered_status(): void
     {
         $key = ProfileNewsletterService::key(self::USER, self::EMAIL);
         Cache::put($key, ProfileNewsletterState::Unsubscribed->value, 300);

@@ -39,7 +39,7 @@ Todavía no estás suscrito: te llega un correo con un enlace para confirmar. Á
 La confirmación evita que alguien apunte tu dirección sin que lo sepas.
 
 > [!TIP]
-> Si no llega, mira la carpeta de spam o correo no deseado y espera unos minutos.
+> Si no llega, mira la carpeta de spam o correo no deseado y espera unos minutos. Si sigue sin llegar, apúntate desde el formulario de Mailchimp, que tienes enlazado en el mensaje "Revisa tu correo".
 
 ## Darte de baja
 
@@ -70,6 +70,13 @@ Siempre se usa el correo de tu cuenta, nunca otro.
 ## Qué datos se guardan
 
 {{site_name}} no guarda a los suscriptores: tu correo y tu nombre van directos a la lista de Mailchimp, que es quien manda los correos. La web no apunta tu correo en ninguna lista propia ni en sus registros.
+
+Mailchimp anota además desde qué IP te apuntaste, tu ubicación aproximada y qué correos abres. Todo eso sale en la copia de tus datos.
+
+- **Si te das de baja del boletín**, Mailchimp guarda tu dirección marcada como baja para no volver a escribirte.
+- **Si te das de baja de la web**, tu dirección se borra también de la lista cuando termina el plazo para arrepentirte. Hasta entonces el boletín sigue llegando, salvo que te des de baja también de él. Para volver a apuntarte tendrás que usar el formulario de Mailchimp.
+
+Solo se mira la dirección verificada de tu cuenta. Si te apuntaste con otra, date de baja con el enlace que lleva cada boletín o escribe a la asociación para que la borre.
 
 ## Si algo no sale bien
 

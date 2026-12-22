@@ -1,0 +1,265 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Modules\Newsletter\Infrastructure\Erasure;
+
+use App\Application\Services\TimezoneServiceInterface;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Modules\Newsletter\Application\DTOs\PendingErasuresSummary;
+use Modules\Newsletter\Application\DTOs\RegisteredErasure;
+use Modules\Newsletter\Domain\Enums\ConnectionFailure;
+use Modules\Newsletter\Domain\Enums\ErasureRegistration;
+use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
+use Modules\Newsletter\Infrastructure\Persistence\Eloquent\Models\PendingErasureModel;
+use Modules\Newsletter\Infrastructure\Support\SubscriberFingerprint;
+use RuntimeException;
+use SensitiveParameter;
+
+/**
+ * The record of what the provider still has to delete for good. Written in the transaction that
+ * erases the person's data, so it exists if and only if that one commits; what is written here
+ * outlives a failing provider, a stopped queue or a restart.
+ *
+ * A row done stays a week, without the hash, so a sign-up that was waiting in the queue when the
+ * erasure was asked for does not put the person back on the list. Sign-ups older than that are
+ * dropped by themselves (SubscribeToNewsletterJob), so the queue may stop for as long as it does.
+ */
+final readonly class PendingErasures
+{
+    public const int DAYS_KEPT_ONCE_DONE = 7;
+
+    /** Hours without success from which somebody is told, when it might still pass by itself */
+    public const int HOURS_BEFORE_OVERDUE = 24;
+
+    /** Failures that will not pass by themselves */
+    private const array NEEDS_SOMEBODY = [
+        ConnectionFailure::InvalidApiKey,
+        ConnectionFailure::ListNotFound,
+        ConnectionFailure::NotConfigured,
+        ConnectionFailure::UnreadableRecord,
+    ];
+
+    /** Times to write the row again when the cleaning takes it away in between */
+    private const int REGISTER_TRIES = 3;
+
+    public function __construct(
+        private TimezoneServiceInterface $timezone,
+    ) {}
+
+    /**
+     * In the caller's transaction. Asked for again, it changes nothing stored unless a sign-up was
+     * asked for on the site since then: that one must be erased too.
+     */
+    public function register(string $listId, #[SensitiveParameter] SubscriberHash $subscriber): RegisteredErasure
+    {
+        $askedMs = Carbon::now()->getTimestampMs();
+        $erasure = $this->writeDown($listId, $subscriber, $askedMs);
+
+        return is_string($erasure)
+            ? new RegisteredErasure($erasure, ErasureRegistration::Waiting, $askedMs)
+            : new RegisteredErasure($erasure->id, $this->registerAgain($erasure, $subscriber, $askedMs), $askedMs);
+    }
+
+    /**
+     * @return PendingErasureModel|string The id of the new one, or the one there was, locked and untouched
+     */
+    private function writeDown(string $listId, SubscriberHash $subscriber, int $askedMs): PendingErasureModel|string
+    {
+        for ($try = 0; $try < self::REGISTER_TRIES; $try++) {
+            $id = (string) Str::uuid7();
+            $written = PendingErasureModel::query()->insertOrIgnore([
+                'id' => $id,
+                'list_id' => $listId,
+                'subscriber_hash' => Crypt::encryptString($subscriber->value()),
+                'fingerprint' => SubscriberFingerprint::of($subscriber),
+                'pending_since' => $this->stored(Carbon::createFromTimestampMs($askedMs)),
+                'asked_ms' => $askedMs,
+            ]);
+
+            if ($written === 1) {
+                return $id;
+            }
+
+            $erasure = $this->of($listId, $subscriber)->lockForUpdate()->first();
+
+            // Null when forgetDone() deleted it since: written again
+            if ($erasure instanceof PendingErasureModel) {
+                return $erasure;
+            }
+        }
+
+        throw new RuntimeException('Newsletter: an erasure could not be written down');
+    }
+
+    private function registerAgain(PendingErasureModel $erasure, SubscriberHash $subscriber, int $askedMs): ErasureRegistration
+    {
+        $signedUpSince = $erasure->signup_asked_ms !== null && $erasure->signup_asked_ms >= $erasure->asked_ms;
+
+        if ($erasure->completed_at === null) {
+            if ($signedUpSince) {
+                $erasure->fill(['asked_ms' => $askedMs, 'signup_asked_ms' => null])->save();
+            }
+
+            return $signedUpSince ? ErasureRegistration::Waiting : ErasureRegistration::AlreadyWaiting;
+        }
+
+        if (! $signedUpSince) {
+            return ErasureRegistration::AlreadyDone;
+        }
+
+        $this->open($erasure, $subscriber, $askedMs);
+
+        return ErasureRegistration::Waiting;
+    }
+
+    /**
+     * The person came back after being deleted, and asked for it again at that moment. Written down as
+     * new when the cleaning took the one done away since. One asked for later still, or waiting
+     * already, stays as it is.
+     */
+    public function reopen(string $listId, #[SensitiveParameter] SubscriberHash $subscriber, int $askedMs): string
+    {
+        return DB::transaction(function () use ($listId, $subscriber, $askedMs): string {
+            $erasure = $this->writeDown($listId, $subscriber, $askedMs);
+
+            if (is_string($erasure)) {
+                return $erasure;
+            }
+
+            if ($erasure->completed_at !== null && $erasure->asked_ms < $askedMs) {
+                $this->open($erasure, $subscriber, $askedMs);
+            }
+
+            return $erasure->id;
+        });
+    }
+
+    private function open(PendingErasureModel $erasure, SubscriberHash $subscriber, int $askedMs): void
+    {
+        $erasure->fill([
+            'subscriber_hash' => $subscriber->value(),
+            'pending_since' => Carbon::createFromTimestampMs($askedMs),
+            'asked_ms' => $askedMs,
+            'signup_asked_ms' => null,
+            'attempts' => 0,
+            'last_attempt_at' => null,
+            'last_failure' => null,
+            'notified_at' => null,
+            'completed_at' => null,
+        ])->save();
+    }
+
+    /**
+     * A sign-up asked for on the site by somebody with an erasure: what tells, if they ask to be
+     * erased again, that there is something new to erase. Somebody without one leaves no trace.
+     */
+    public function noteSignup(string $listId, #[SensitiveParameter] SubscriberHash $subscriber, int $askedMs): void
+    {
+        $this->of($listId, $subscriber)
+            ->where('asked_ms', '<', $askedMs)
+            ->where(static fn (Builder $query): Builder => $query->whereNull('signup_asked_ms')->orWhere('signup_asked_ms', '<', $askedMs))
+            ->update(['signup_asked_ms' => $askedMs]);
+    }
+
+    /**
+     * Whether the data of the address was erased at that moment or later, whatever the list was: the
+     * chosen one may have changed since.
+     */
+    public function erasedSince(#[SensitiveParameter] SubscriberHash $subscriber, int $milliseconds): bool
+    {
+        return PendingErasureModel::query()
+            ->where('fingerprint', SubscriberFingerprint::of($subscriber))
+            ->where('asked_ms', '>=', $milliseconds)
+            ->exists();
+    }
+
+    /**
+     * Whether the address was deleted from the list, which then takes it back only through its own form.
+     */
+    public function deletedFrom(string $listId, #[SensitiveParameter] SubscriberHash $subscriber): bool
+    {
+        return $this->of($listId, $subscriber)->whereNotNull('completed_at')->exists();
+    }
+
+    /**
+     * The erasure of the address on that list still waiting. One on another list (the one chosen
+     * before) says nothing about a sign-up on this one.
+     */
+    public function waitingFor(string $listId, #[SensitiveParameter] SubscriberHash $subscriber): ?string
+    {
+        return $this->of($listId, $subscriber)->waiting()->first()?->id;
+    }
+
+    /**
+     * Those only somebody can sort out (the key, the list), and those that failed for a day.
+     *
+     * @return Builder<PendingErasureModel>
+     */
+    public function overdue(): Builder
+    {
+        return PendingErasureModel::query()->waiting()->whereNotNull('last_failure')
+            ->where(fn (Builder $query): Builder => $query
+                ->whereIn('last_failure', self::NEEDS_SOMEBODY)
+                ->orWhere('pending_since', '<=', $this->stored(Carbon::now()->subHours(self::HOURS_BEFORE_OVERDUE))));
+    }
+
+    public function summary(): PendingErasuresSummary
+    {
+        $latest = PendingErasureModel::query()->waiting()->whereNotNull('last_failure')->orderByDesc('last_attempt_at')->first();
+
+        return new PendingErasuresSummary(
+            waiting: PendingErasureModel::query()->waiting()->count(),
+            overdue: $this->overdue()->count(),
+            since: PendingErasureModel::query()->waiting()->orderBy('pending_since')->first()?->pending_since,
+            lastFailure: $latest?->last_failure,
+        );
+    }
+
+    /**
+     * The administration says they are deleted. Only the ones it was shown, and only while they are
+     * overdue: never one a passing failure would have sorted out.
+     *
+     * @param  list<string>  $ids
+     * @return array<string, string> Why each one given up was still waiting, by id
+     */
+    public function giveUpOn(array $ids): array
+    {
+        return DB::transaction(function () use ($ids): array {
+            $reasons = [];
+
+            foreach ($this->overdue()->whereKey($ids)->lockForUpdate()->get() as $erasure) {
+                $reasons[$erasure->id] = $erasure->last_failure->value ?? '';
+                $erasure->fill(['subscriber_hash' => null, 'completed_at' => Carbon::now()])->save();
+            }
+
+            return $reasons;
+        });
+    }
+
+    public function forgetDone(): void
+    {
+        PendingErasureModel::query()
+            ->where('completed_at', '<', $this->stored(Carbon::now()->subDays(self::DAYS_KEPT_ONCE_DONE)))
+            ->delete();
+    }
+
+    /**
+     * @return Builder<PendingErasureModel>
+     */
+    private function of(string $listId, SubscriberHash $subscriber): Builder
+    {
+        return PendingErasureModel::query()
+            ->where('list_id', $listId)
+            ->where('fingerprint', SubscriberFingerprint::of($subscriber));
+    }
+
+    private function stored(Carbon $moment): string
+    {
+        return $this->timezone->toStorage($moment)->format('Y-m-d H:i:s');
+    }
+}

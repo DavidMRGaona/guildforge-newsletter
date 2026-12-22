@@ -11,12 +11,13 @@ La web no guarda suscriptores: cada alta va a una lista (audiencia) de Mailchimp
 - la **sección «Boletín» de Ajustes de la cuenta**, para ver el estado, suscribirse y darse de baja (solo con el email verificado);
 - la **casilla «Quiero recibir el boletín»** del registro;
 - los **ajustes** en *Sistema → Configuración → Boletín*;
+- la **copia y el borrado de los datos personales** de cada suscripción, también en Mailchimp;
 - la **vigilancia de la conexión**: si Mailchimp deja de funcionar, el boletín se oculta, se avisa a quien lo configura y vuelve solo cuando Mailchimp responde;
 - dos **guías de ayuda**, una para el panel y otra para la web.
 
 ## Requisitos
 
-- GuildForge core `^3.78`
+- GuildForge core `^3.117.0`
 - PHP >= 8.5, Laravel >= 13, Filament 5
 - Una cuenta de Mailchimp con una audiencia y una clave de API
 - El planificador (`schedule:run` cada minuto) y un worker de colas en marcha: las altas, las bajas y los avisos van en cola, y la comprobación de la conexión la lanza el planificador
@@ -65,7 +66,8 @@ El módulo define un único permiso, `newsletter.configure` («Configurar el bol
 ## Privacidad
 
 - **La web no guarda suscriptores ni sus emails.** El email y el nombre van directos a la lista de Mailchimp, que es quien manda los correos y guarda a la gente.
-- En los logs solo aparece el hash del suscriptor, la operación, el código HTTP y el título del error de Mailchimp, nunca el email ni el detalle del error, que suele repetirlo.
+- En los logs solo aparece una huella del suscriptor firmada con la clave de la aplicación (`SubscriberFingerprint`), la operación, el código HTTP y el título del error de Mailchimp. Nunca el email, el detalle del error, que suele repetirlo, ni el MD5 con el que Mailchimp identifica a la gente: quien tenga una lista de emails puede reconocerlos por él.
+- Quien se da de baja del sitio o pide que se borren sus datos se borra también de Mailchimp, para siempre (ver "Datos personales").
 - Los trabajos en cola con un email van cifrados, y se borra su copia de `failed_jobs` si se rinden.
 - La clave de API se guarda cifrada y no se vuelve a mostrar.
 - La sección de Ajustes de la cuenta solo actúa sobre el email de la cuenta y solo con el email verificado.
@@ -77,6 +79,7 @@ El módulo define un único permiso, `newsletter.configure` («Configurar el bol
 |---|---|
 | `newsletter:check-connection` | Comprueba que Mailchimp acepta la clave y la lista guardadas. El planificador lo lanza cada día a las 06:30 (zona de visualización). Sale con error si la comprobación falla o no puede ejecutarse |
 | `newsletter:check-connection --recheck` | Solo comprueba si la última comprobación falló o hay una respuesta sin confirmar. El planificador lo lanza cada 30 minutos, y es lo que devuelve el boletín en cuanto Mailchimp vuelve |
+| `newsletter:finish-erasures` | Borra de Mailchimp a quien falta por borrar, avisa si toca y olvida lo ya hecho. El planificador lo lanza cada hora, en el minuto 20. Sale con error mientras quede alguien |
 | `knowledge:lint --module=newsletter` | Valida las guías de ayuda del módulo (el core las sincroniza al habilitar o actualizar el módulo) |
 
 ## Guías de ayuda
@@ -125,20 +128,73 @@ Guardar comprueba siempre la conexión y guarda la fecha y el resultado de la ú
 
 ## Proveedor
 
-`NewsletterProviderInterface` (`subscribe`, `status`, `unsubscribe`, `checkConnection`) usa los ajustes guardados, que lee en cada llamada. `MailchimpProvider` habla con la API de Marketing v3 con el cliente HTTP de Laravel (sin SDK), con tiempos de espera cortos (3 s para conectar, 5 s en total). Los miembros se identifican con el MD5 del email en minúsculas. Al pedir el alta, según el estado previo en Mailchimp:
+`NewsletterProviderInterface` (`subscribe`, `status`, `unsubscribe`, `checkConnection`) usa los ajustes guardados, que lee en cada llamada. `MailchimpProvider` (con `MailchimpClient`, que manda todas las peticiones) habla con la API de Marketing v3 con el cliente HTTP de Laravel (sin SDK), con tiempos de espera cortos (3 s para conectar, 5 s en total). Los miembros se identifican con el MD5 del email en minúsculas. Al pedir el alta, según el estado previo en Mailchimp:
 
 | Estado previo | Qué hace |
 |---|---|
 | No está en la lista | `PUT` con `status_if_new: pending`: Mailchimp manda la confirmación |
 | `unsubscribed`, `archived` o `transactional` | Vuelve a `pending`, que reenvía la confirmación |
 | `subscribed` o `pending` | Nada |
-| `cleaned` (rebotado) | Nada: la API no permite reactivarlo; se registra solo el hash |
+| `cleaned` (rebotado) | Nada: la API no permite reactivarlo; se registra solo la huella |
 
-Si Mailchimp rechaza el email (`400`, por ejemplo uno borrado para siempre), el resultado es `Rejected` y se registra el hash con el título del error. Los demás errores llegan como `NewsletterProviderException` con un `ConnectionFailure` (`unreachable`, `invalid_api_key`, `list_not_found`, `request_failed`, `not_configured`, `impersonation`). `checkConnection()` nunca lanza: devuelve el fallo en el resultado, y cualquier error inesperado cuenta como `request_failed` (en el log va solo su clase).
+Si Mailchimp rechaza el email (`400`) porque se borró para siempre, el resultado es `DeletedForGood`. Con cualquier otro `400` es `Rejected` y se registra la huella con el título del error. Los demás errores llegan como `NewsletterProviderException` con un `ConnectionFailure` (`unreachable`, `invalid_api_key`, `list_not_found`, `request_failed`, `not_configured`, `unreadable_record`, `impersonation`). `checkConnection()` nunca lanza: devuelve el fallo en el resultado, y cualquier error inesperado cuenta como `request_failed` (en el log va solo su clase).
 
 `status()` devuelve `subscribed`, `pending`, `unsubscribed` (también `archived`, que se puede reactivar), `not_found` (también `transactional`) o `blocked` para un email rebotado (`cleaned`), al que no se le debe ofrecer suscribirse porque la API no lo deja volver.
 
 Los ajustes se leen y se descifran una vez por petición o trabajo en cola (repositorio y disponibilidad con binding `scoped`); guardar descarta la copia.
+
+## Datos personales
+
+Los suscriptores están en Mailchimp, y mandarlos allí cuenta como guardarlos: el módulo ofrece una fuente del contrato de datos personales del core, `newsletter.subscription` (`SubscriptionPersonalDataSource`). Una suscripción es de una dirección, no de una cuenta. Por eso vale para emails sin cuenta y, en una cuenta, solo cuenta su email verificado.
+
+**Solo la lista de los ajustes.** Ni las demás audiencias de la cuenta de Mailchimp ni la lista que hubiera antes se miran. Al elegir otra lista, los ajustes lo avisan.
+
+### La copia
+
+`SubscriberDataInterface::record()` lee lo que Mailchimp guarda de la persona en esa lista: estado, campos de la lista con su nombre, etiquetas, grupos, permisos, notas de la asociación, IP y fechas del alta, ubicación aproximada, formato e idioma, suscripción por SMS, aperturas, clics y el resto de la actividad (5000 anotaciones como mucho, y si hay más se dice). Quedan fuera los identificadores internos de Mailchimp, quién de la asociación escribió una nota y lo que se le contestó.
+
+Son varias peticiones seguidas, con 5 segundos cada una y 30 en total. Si Mailchimp no responde, la copia falla entera: nunca dice que no hay suscripción sin saberlo.
+
+### El borrado
+
+`eraseFor()` corre dentro de una transacción, y también para una vista previa que se deshace, así que no llama a Mailchimp. Lo hace en dos pasos:
+
+1. En la transacción, `PendingErasures::register()` anota el borrado en `newsletter_pending_erasures`.
+2. Tras el commit, `FinishPendingErasureJob` lo pide a Mailchimp. Lo que no se consigue lo repite `newsletter:finish-erasures` cada hora, sin rendirse nunca.
+
+Un Mailchimp caído no frena la baja de nadie, y el borrado nunca se da por hecho. `erase()` solo termina bien con un 204 exacto de `delete-permanent`, o con un 404 del suscriptor después de comprobar que la lista existe, porque Mailchimp responde el mismo 404 cuando falta la lista. Cualquier otro 2xx y las redirecciones, que no se siguen, son fallos.
+
+La tabla no guarda el email, el nombre ni la cuenta: solo el MD5 que pide Mailchimp, cifrado, y una huella firmada para no repetir. El MD5 se vacía al terminar y la fila se borra a los 7 días.
+
+| Situación | Copia | Borrado |
+|---|---|---|
+| El boletín nunca se ha configurado | Nada | Hecho, no hay a quién borrar |
+| Los ajustes o la clave guardada no se pueden leer | Falla | Falla, no se borra nada |
+| Clave caducada, lista inexistente o Mailchimp sin respuesta | Falla | Queda pendiente |
+| Cuenta con el email sin verificar | Nada | No toca Mailchimp |
+
+**Una clave caducada hace fallar la copia de todos** hasta arreglarla o desactivar el módulo. Es la regla general del contrato: nunca una copia incompleta.
+
+### Altas y borrados de la misma persona
+
+El orden se decide en milisegundos con lo que guarda la fila: cuándo se pidió el borrado (`asked_ms`) y cuándo se pidió después un alta en la web (`signup_asked_ms`, solo si esa persona tiene un borrado). Un alta y un borrado de la misma dirección nunca van a la vez, ni dos borrados (`SubscriberLock`).
+
+| Qué pasa | Qué se hace |
+|---|---|
+| Un alta que estaba en cola cuando se pidió el borrado | Se descarta |
+| Un alta que lleva en cola más de 7 días | Se descarta: ya no se puede saber si hubo un borrado después |
+| Un alta pedida en la web con el borrado pendiente en la misma lista | Primero termina el borrado |
+| Alguien se apunta con el formulario de Mailchimp mientras su borrado está atascado | Se borra igualmente y tendrá que apuntarse otra vez. Nada demuestra que fuera esa persona: la audiencia puede no pedir confirmación, y una importación da los mismos datos |
+| Se pide otra vez un borrado pendiente | No cambia nada, salvo que conste un alta posterior en la web: entonces cuenta como pedido ahora |
+| Se pide otra vez un borrado ya hecho | Si consta un alta posterior en la web, se reabre. Si no, no se escribe nada y `CheckErasedSubscriberJob` pregunta a Mailchimp tras el commit: se reabre si la persona está en la lista, o si Mailchimp no responde en ningún intento. Si la limpieza ya se llevó la fila, se crea otra con la hora de la petición |
+
+Se acepta que, si `CheckErasedSubscriberJob` se pierde (por ejemplo, al vaciar la cola a mano), nadie pregunte: nada en la web sabe que esa persona volvió.
+
+**Avisos y panel.** A quien configura el boletín se le avisa (categoría obligatoria `newsletter.erasures-waiting`) al momento si la clave o la lista no valen, a las 24 horas si Mailchimp no responde y, después, cada semana mientras quede alguien. Los ajustes dicen cuántas personas quedan y por qué, con **Reintentar ahora** y **Dar por borradas**. Este último aparece solo cuando ya toca avisar, dice a cuántas alcanza, actúa solo sobre las que había al abrir el diálogo y pide confirmarlo con una casilla. En el registro quedan sus ids, el motivo de cada una y quién lo hizo. Con el módulo desactivado los pendientes esperan. Desinstalarlo borrando sus datos los pierde.
+
+**Volver a suscribirse.** Mailchimp no deja volver por la API a una dirección borrada para siempre: solo desde su propio formulario. La web no puede decírselo a nadie sin revelar que se borró, así que ofrece ese formulario a todo el que pide el alta. Su dirección la guarda la comprobación de la conexión (`signup_url`). Ese rechazo no cuenta como un fallo de Mailchimp.
+
+**Límites.** Quien cambió de email puede seguir suscrito con el anterior, que solo se encuentra buscando esa dirección. Lo mismo pasa con quien marcó la casilla del registro y nunca verificó su email. Mientras dura el plazo para arrepentirse de una baja, el boletín sigue llegando: la baja borra los datos cuando termina ese plazo.
 
 ## Formulario de suscripción
 
@@ -155,9 +211,9 @@ Pide email, nombre opcional y una casilla de consentimiento obligatoria con el t
 
 El alta se pide a Mailchimp en un trabajo en cola, `SubscribeToNewsletterJob`:
 
-- Implementa `ShouldBeEncrypted` y solo lleva el email y el nombre: el proveedor, con su clave, se resuelve en `handle()`, así que la clave nunca se serializa.
+- Implementa `ShouldBeEncrypted` y solo lleva el email, el nombre y cuándo se pidió: el proveedor, con su clave, se resuelve en `handle()`, así que la clave nunca se serializa.
 - Hasta 4 intentos, con esperas de 30 s, 2 min y 10 min. Con una clave rechazada, una lista que ya no existe o unos ajustes vacíos se rinde al momento, porque reintentar no lo arregla.
-- Se rinde dentro de `handle()`: registra solo el hash del suscriptor y el tipo de fallo, suma un fallo y termina sin lanzar, así que el worker nunca lo da por fallido ni escribe nada en `failed_jobs`.
+- Se rinde dentro de `handle()`: registra solo la huella del suscriptor y el tipo de fallo, suma un fallo y termina sin lanzar, así que el worker nunca lo da por fallido ni escribe nada en `failed_jobs`.
 - `failed()` queda como red para lo que `handle()` no puede capturar (un tiempo agotado, un worker que muere a mitad): hace lo mismo y borra la copia de `failed_jobs`, que el worker escribe después de llamarlo, con un listener de `JobFailed` que corre detrás del suyo.
 - Durante una impersonación no se encola nada (`SubscriptionRequesterInterface` comprueba `ImpersonationContextInterface::isActive()`), aunque la respuesta sea la misma.
 

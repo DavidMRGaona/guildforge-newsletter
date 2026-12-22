@@ -16,10 +16,12 @@ final readonly class ConnectionCheckResultDTO
 
     /**
      * @param  array<string, string>  $lists  id => name
+     * @param  string|null  $signupUrl  The provider's own form for the chosen list
      */
     public function __construct(
         public ?ConnectionFailure $failure,
         public array $lists = [],
+        public ?string $signupUrl = null,
     ) {
         $this->ok = ! $failure instanceof ConnectionFailure;
     }

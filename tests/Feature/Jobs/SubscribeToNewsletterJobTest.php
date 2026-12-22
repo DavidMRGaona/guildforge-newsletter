@@ -19,8 +19,10 @@ use Modules\Newsletter\Application\Services\NewsletterProviderInterface;
 use Modules\Newsletter\Application\Services\SubscribeFailureCounterInterface;
 use Modules\Newsletter\Domain\Enums\ConnectionFailure;
 use Modules\Newsletter\Domain\Exceptions\NewsletterProviderException;
+use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
 use Modules\Newsletter\Infrastructure\Jobs\CheckNewsletterConnectionJob;
 use Modules\Newsletter\Infrastructure\Jobs\SubscribeToNewsletterJob;
+use Modules\Newsletter\Infrastructure\Support\SubscriberFingerprint;
 use Modules\Newsletter\Tests\Support\ConfiguresNewsletter;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
@@ -169,7 +171,7 @@ final class SubscribeToNewsletterJobTest extends ModuleTestCase
         $this->assertSame(1, $this->counter()->current());
         $log->shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []): bool => str_contains($message, 'could not be sent to the provider')
             && ($context['failure'] ?? null) === 'invalid_api_key'
-            && ($context['subscriber_hash'] ?? null) === md5(mb_strtolower(self::EMAIL)))->once();
+            && ($context['subscriber'] ?? null) === SubscriberFingerprint::forLog(SubscriberHash::fromEmail(self::EMAIL)))->once();
     }
 
     public function test_the_third_failure_in_a_row_asks_for_a_connection_check_and_the_first_two_do_not(): void
@@ -235,7 +237,7 @@ final class SubscribeToNewsletterJobTest extends ModuleTestCase
         ];
     }
 
-    public function test_a_job_that_fails_logs_only_the_hash_and_counts_one_failure(): void
+    public function test_a_job_that_fails_logs_only_the_fingerprint_and_counts_one_failure(): void
     {
         $log = Log::spy();
         $job = new SubscribeToNewsletterJob(self::EMAIL, 'Anabel Secreta');
@@ -246,7 +248,8 @@ final class SubscribeToNewsletterJobTest extends ModuleTestCase
         $log->shouldHaveReceived('warning')->once()->withArgs(function (string $message, array $context): bool {
             $logged = $message.json_encode($context);
 
-            return $context['subscriber_hash'] === md5(mb_strtolower(self::EMAIL))
+            return $context['subscriber'] === SubscriberFingerprint::forLog(SubscriberHash::fromEmail(self::EMAIL))
+                && ! str_contains($logged, md5(mb_strtolower(self::EMAIL)))
                 && $context['failure'] === 'unreachable'
                 && ! str_contains(mb_strtolower($logged), 'ana.example')
                 && ! str_contains($logged, 'Anabel');

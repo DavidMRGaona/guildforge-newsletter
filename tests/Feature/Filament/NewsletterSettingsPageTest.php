@@ -12,9 +12,13 @@ use App\Infrastructure\Persistence\Eloquent\Models\PermissionModel;
 use App\Infrastructure\Persistence\Eloquent\Models\RoleModel;
 use App\Infrastructure\Persistence\Eloquent\Models\UserModel;
 use DateTimeImmutable;
+use Filament\Actions\Testing\TestAction;
+use Illuminate\Foundation\Console\QueuedCommand;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Queue;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 use Mockery\MockInterface;
@@ -25,7 +29,10 @@ use Modules\Newsletter\Application\Services\SubscribeFailureCounterInterface;
 use Modules\Newsletter\Domain\Enums\ConnectionFailure;
 use Modules\Newsletter\Domain\ValueObjects\ConnectionCheck;
 use Modules\Newsletter\Domain\ValueObjects\MailchimpApiKey;
+use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
 use Modules\Newsletter\Filament\Pages\NewsletterSettingsPage;
+use Modules\Newsletter\Infrastructure\Erasure\PendingErasures;
+use Modules\Newsletter\Infrastructure\Persistence\Eloquent\Models\PendingErasureModel;
 use Modules\Newsletter\NewsletterServiceProvider;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\Modules\ModuleTestCase;
@@ -383,6 +390,135 @@ final class NewsletterSettingsPageTest extends ModuleTestCase
             ->assertSee('Conexión correcta')
             ->assertSee('La conexión se vuelve a comprobar cada día')
             ->assertDontSee('El boletín está oculto');
+    }
+
+    public function test_nobody_waiting_to_be_deleted_shows_nothing(): void
+    {
+        $this->storeConfigured();
+        $this->actingAsPanelAdmin();
+
+        Livewire::test(NewsletterSettingsPage::class)->assertDontSee('por borrar en Mailchimp');
+    }
+
+    public function test_people_still_to_be_deleted_are_counted_and_never_named(): void
+    {
+        $this->storeConfigured();
+        $this->waiting('ana@example.com', ConnectionFailure::InvalidApiKey);
+        $this->waiting('blas@example.com');
+        $this->actingAsPanelAdmin();
+
+        Livewire::test(NewsletterSettingsPage::class)
+            ->assertSee('Quedan 2 personas por borrar en Mailchimp')
+            ->assertSee('Mailchimp no acepta la clave de API')
+            ->assertDontSee('ana@example.com');
+    }
+
+    public function test_trying_again_is_queued(): void
+    {
+        Queue::fake();
+        $this->storeConfigured();
+        $this->waiting('ana@example.com', ConnectionFailure::Unreachable);
+        $this->actingAsPanelAdmin();
+
+        Livewire::test(NewsletterSettingsPage::class)
+            ->callAction(TestAction::make('retryErasures')->schemaComponent())
+            ->assertNotified();
+
+        Queue::assertPushed(QueuedCommand::class);
+    }
+
+    public function test_counting_them_as_deleted_needs_the_box_and_says_how_many(): void
+    {
+        $log = Log::spy();
+        $this->storeConfigured();
+        $ana = $this->waiting('ana@example.com', ConnectionFailure::ListNotFound);
+        $passing = $this->waiting('blas@example.com', ConnectionFailure::Unreachable);
+        $this->actingAsPanelAdmin();
+        $action = TestAction::make('giveUpErasures')->schemaComponent();
+
+        $page = Livewire::test(NewsletterSettingsPage::class)
+            ->mountAction($action);
+        $instance = $page->instance();
+        $this->assertInstanceOf(NewsletterSettingsPage::class, $instance);
+        $this->assertSame('Dar por borrada a 1 persona', $instance->getMountedAction()?->getModalHeading());
+        $page->fillForm(['confirmation' => false])
+            ->callMountedAction()
+            ->assertHasFormErrors(['confirmation']);
+        $this->assertNull(PendingErasureModel::query()->findOrFail($ana)->completed_at);
+
+        // One more needs somebody once the dialog is open: it was not among the ones counted
+        $late = $this->waiting('carla@example.com', ConnectionFailure::ListNotFound);
+        $page->fillForm(['confirmation' => true])->callMountedAction()->assertHasNoFormErrors();
+
+        $this->assertNotNull(PendingErasureModel::query()->findOrFail($ana)->completed_at);
+        $this->assertNull(PendingErasureModel::query()->findOrFail($ana)->subscriber_hash);
+        $this->assertNull(PendingErasureModel::query()->findOrFail($passing)->completed_at);
+        $this->assertNull(PendingErasureModel::query()->findOrFail($late)->completed_at);
+        $log->shouldHaveReceived('warning')->withArgs(static fn (string $message, array $context = []): bool => ($context['erasures'] ?? null) === [$ana => 'list_not_found']
+            && ($context['actor_id'] ?? '') !== '')->once();
+    }
+
+    public function test_which_ones_cannot_be_chosen_from_the_browser(): void
+    {
+        $this->storeConfigured();
+        $this->actingAsPanelAdmin();
+
+        $this->expectException(CannotUpdateLockedPropertyException::class);
+        Livewire::test(NewsletterSettingsPage::class)->set('erasuresToGiveUp', ['another']);
+    }
+
+    public function test_a_failure_that_may_pass_offers_only_to_try_again_until_a_day_goes_by(): void
+    {
+        $this->storeConfigured();
+        $this->waiting('ana@example.com', ConnectionFailure::Unreachable);
+        $this->actingAsPanelAdmin();
+
+        Livewire::test(NewsletterSettingsPage::class)
+            ->assertSee('Reintentar ahora')
+            ->assertDontSee('Dar por borradas');
+
+        $this->travel(25)->hours();
+        Livewire::test(NewsletterSettingsPage::class)->assertSee('Dar por borradas');
+    }
+
+    public function test_choosing_another_list_says_who_is_left_out(): void
+    {
+        $this->storeConfigured();
+        $this->fakeLists();
+        $this->actingAsPanelAdmin();
+
+        Livewire::test(NewsletterSettingsPage::class)
+            ->assertDontSee('quien siga en la anterior queda fuera')
+            ->call('testConnection')
+            ->fillForm(['list_id' => 'zz99yy88xx'])
+            ->assertSee('quien siga en la anterior queda fuera');
+    }
+
+    public function test_saving_keeps_the_form_of_the_chosen_list(): void
+    {
+        Http::fake(['https://us21.api.mailchimp.com/3.0/lists*' => Http::response(['lists' => [
+            ['id' => self::LIST, 'name' => 'Socios', 'subscribe_url_long' => 'https://example.us21.list-manage.com/subscribe?u=1&id=2'],
+            ['id' => 'zz99yy88xx', 'name' => 'Otra', 'subscribe_url_long' => 'javascript:alert(1)'],
+        ]], 200)]);
+        $this->storeConfigured();
+        $this->actingAsPanelAdmin();
+
+        $page = Livewire::test(NewsletterSettingsPage::class)->call('save')->assertHasNoErrors();
+        $this->assertSame('https://example.us21.list-manage.com/subscribe?u=1&id=2', $this->settings()->signupUrl);
+
+        $page->fillForm(['list_id' => 'zz99yy88xx'])->call('save')->assertHasNoErrors();
+        $this->assertNull($this->settings()->signupUrl);
+    }
+
+    private function waiting(string $email, ?ConnectionFailure $failure = null): string
+    {
+        $id = $this->app->make(PendingErasures::class)->register(self::LIST, SubscriberHash::fromEmail($email))->id;
+
+        if ($failure instanceof ConnectionFailure) {
+            PendingErasureModel::query()->whereKey($id)->update(['last_failure' => $failure, 'attempts' => 1, 'last_attempt_at' => now()]);
+        }
+
+        return $id;
     }
 
     private function fakeLists(): void

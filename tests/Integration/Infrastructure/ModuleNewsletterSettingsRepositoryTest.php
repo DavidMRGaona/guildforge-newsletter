@@ -147,6 +147,19 @@ final class ModuleNewsletterSettingsRepositoryTest extends ModuleTestCase
         $this->assertTrue($this->repository()->get()->lastCheck?->ok());
     }
 
+    public function test_record_check_keeps_the_form_of_the_list_when_the_answer_brings_none(): void
+    {
+        $this->saveConfigured();
+        $key = new MailchimpApiKey(self::SECRET, 'us21');
+        $first = new ConnectionCheck(new DateTimeImmutable('2026-11-15 06:00:00'), null);
+
+        $this->repository()->recordCheck($first, $key, 'a1b2c3d4e5', $this->savedCheck(), 'https://example.com/form');
+        $this->assertSame('https://example.com/form', $this->repository()->get()->signupUrl);
+
+        $this->repository()->recordCheck(new ConnectionCheck(new DateTimeImmutable('2026-11-16 06:00:00'), ConnectionFailure::Unreachable), $key, 'a1b2c3d4e5', $first);
+        $this->assertSame('https://example.com/form', $this->repository()->get()->signupUrl);
+    }
+
     public function test_record_check_refuses_a_check_made_with_an_old_key(): void
     {
         $this->saveConfigured(lastCheckFailure: ConnectionFailure::Unreachable);

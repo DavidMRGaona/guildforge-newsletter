@@ -19,6 +19,9 @@ enum SubscribeOutcome: string
     /** Bounced address (Mailchimp "cleaned"): it cannot be put back through the API */
     case NotReactivable = 'not_reactivable';
 
-    /** The provider refused the address itself (permanently deleted, looks fake…) */
+    /** Deleted for good from the list: the provider only takes it back through its own form */
+    case DeletedForGood = 'deleted_for_good';
+
+    /** The provider refused the address itself (looks fake, a required field is missing…) */
     case Rejected = 'rejected';
 }

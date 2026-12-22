@@ -70,6 +70,7 @@ final class SubscribeSiteBlockTest extends ModuleTestCase
             'showName' => false,
             'consentText' => 'Quiero recibir el boletín de la asociación.',
             'privacyUrl' => '/privacidad',
+            'signupUrl' => null,
             'email' => null,
             'name' => null,
         ], $block->props);
@@ -106,7 +107,7 @@ final class SubscribeSiteBlockTest extends ModuleTestCase
 
         $props = $this->resolve([], SiteBlockPlacement::Footer)?->props;
         $this->assertIsArray($props);
-        $this->assertSame(['action', 'intro', 'buttonLabel', 'showName', 'consentText', 'privacyUrl', 'email', 'name'], array_keys($props));
+        $this->assertSame(['action', 'intro', 'buttonLabel', 'showName', 'consentText', 'privacyUrl', 'signupUrl', 'email', 'name'], array_keys($props));
 
         $this->assertNull($props['intro']);
         $this->assertNull($props['buttonLabel']);
@@ -121,7 +122,7 @@ final class SubscribeSiteBlockTest extends ModuleTestCase
 
         $props = $this->resolve(['intro' => '   ', 'button_label' => ''], SiteBlockPlacement::Footer)?->props;
         $this->assertIsArray($props);
-        $this->assertSame(['action', 'intro', 'buttonLabel', 'showName', 'consentText', 'privacyUrl', 'email', 'name'], array_keys($props));
+        $this->assertSame(['action', 'intro', 'buttonLabel', 'showName', 'consentText', 'privacyUrl', 'signupUrl', 'email', 'name'], array_keys($props));
 
         $this->assertNull($props['intro']);
         $this->assertNull($props['buttonLabel']);
