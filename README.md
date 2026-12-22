@@ -184,9 +184,9 @@ El orden se decide en milisegundos con lo que guarda la fila: cuándo se pidió 
 | Un alta que estaba en cola cuando se pidió el borrado | Se descarta |
 | Un alta que lleva en cola más de 7 días | Se descarta: ya no se puede saber si hubo un borrado después |
 | Un alta pedida en la web con el borrado pendiente en la misma lista | Primero termina el borrado |
-| Alguien se apunta con el formulario de Mailchimp mientras su borrado está atascado, y lo confirma | Manda el consentimiento nuevo: el borrado se da por superado y la suscripción se queda. Se compara la fecha de la confirmación (`timestamp_opt`) con la del borrado, con 2 minutos de margen |
-| Lo mismo, pero sin confirmar | Se borra. Cualquiera puede escribir la dirección de otra persona en ese formulario |
-| Se pide otra vez un borrado, pendiente o ya hecho | Si consta un alta posterior en la web, cuenta como pedido ahora. Si no, no se escribe nada y `CheckErasedSubscriberJob` pregunta a Mailchimp tras el commit: solo se anota si la persona ha vuelto por su formulario, o si Mailchimp no responde en ningún intento. Así también se borra a quien volvió mientras el primero estaba atascado |
+| Alguien se apunta con el formulario de Mailchimp mientras su borrado está atascado | Se borra igualmente y tendrá que apuntarse otra vez. Nada demuestra que fuera esa persona: la audiencia puede no pedir confirmación, y una importación da los mismos datos |
+| Se pide otra vez un borrado pendiente | No cambia nada, salvo que conste un alta posterior en la web: entonces cuenta como pedido ahora |
+| Se pide otra vez un borrado ya hecho | Si consta un alta posterior en la web, se reabre. Si no, no se escribe nada y `CheckErasedSubscriberJob` pregunta a Mailchimp tras el commit: se reabre si la persona está en la lista, o si Mailchimp no responde en ningún intento. Si la limpieza ya se llevó la fila, se crea otra con la hora de la petición |
 
 Se acepta que, si `CheckErasedSubscriberJob` se pierde (por ejemplo, al vaciar la cola a mano), nadie pregunte: nada en la web sabe que esa persona volvió.
 

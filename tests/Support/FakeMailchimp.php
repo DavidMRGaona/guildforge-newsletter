@@ -150,7 +150,7 @@ final class FakeMailchimp
             ($this->duringSignup)();
         }
 
-        $this->subscribe((string) $request['email_address'], ['status' => 'pending', 'timestamp_signup' => now()->toIso8601String()], $listId);
+        $this->subscribe((string) $request['email_address'], ['status' => 'pending'], $listId);
 
         return Http::response(['status' => 'pending']);
     }

@@ -10,10 +10,8 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
 use Modules\Newsletter\Application\DTOs\SubscriberRecord;
-use Modules\Newsletter\Application\DTOs\SubscriberStanding;
 use Modules\Newsletter\Application\Services\SubscriberDataInterface;
 use Modules\Newsletter\Domain\Enums\ConnectionFailure;
-use Modules\Newsletter\Domain\Enums\ErasureOutcome;
 use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
 use SensitiveParameter;
 
@@ -112,22 +110,17 @@ final readonly class MailchimpSubscriberData implements SubscriberDataInterface
         );
     }
 
-    public function standing(string $listId, #[SensitiveParameter] SubscriberHash $subscriber): ?SubscriberStanding
+    public function isOnList(string $listId, #[SensitiveParameter] SubscriberHash $subscriber): bool
     {
-        return $this->standingFor('find subscriber', $listId, $subscriber);
+        return $this->member('find subscriber', $listId, $subscriber) !== null;
     }
 
-    public function erase(string $listId, #[SensitiveParameter] SubscriberHash $subscriber, int $askedMs): ErasureOutcome
+    public function erase(string $listId, #[SensitiveParameter] SubscriberHash $subscriber): void
     {
         $operation = 'erase subscriber';
-        $standing = $this->standingFor($operation, $listId, $subscriber);
 
-        if (! $standing instanceof SubscriberStanding) {
-            return ErasureOutcome::Deleted;
-        }
-
-        if ($standing->confirmedAfter($askedMs)) {
-            return ErasureOutcome::SignedUpAgain;
+        if ($this->member($operation, $listId, $subscriber) === null) {
+            return;
         }
 
         $path = $this->memberPath($listId, $subscriber);
@@ -141,7 +134,7 @@ final readonly class MailchimpSubscriberData implements SubscriberDataInterface
             // Erased by somebody else in between, unless it is the list that is gone
             $this->assertListExists($operation, $listId, $subscriber);
 
-            return ErasureOutcome::Deleted;
+            return;
         }
 
         $this->client->assertSuccessful($response, $operation, $subscriber);
@@ -151,20 +144,6 @@ final readonly class MailchimpSubscriberData implements SubscriberDataInterface
         if ($response->status() !== 204) {
             throw $this->client->failure(ConnectionFailure::RequestFailed, $operation, $subscriber, $response->status());
         }
-
-        return ErasureOutcome::Deleted;
-    }
-
-    private function standingFor(string $operation, string $listId, SubscriberHash $subscriber): ?SubscriberStanding
-    {
-        $member = $this->member($operation, $listId, $subscriber);
-
-        if ($member === null) {
-            return null;
-        }
-
-        // Never timestamp_signup: that is only when it was asked for, by whoever wrote the address
-        return new SubscriberStanding($this->text($member['status'] ?? null) ?? '', $this->instant($member['timestamp_opt'] ?? null));
     }
 
     /**

@@ -42,6 +42,7 @@ use Modules\Newsletter\Infrastructure\Support\SubscriberLock;
 use Modules\Newsletter\Notifications\ErasuresWaitingNotification;
 use Modules\Newsletter\Tests\Support\ConfiguresNewsletter;
 use Modules\Newsletter\Tests\Support\FakeMailchimp;
+use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionClass;
 use Tests\Support\Modules\ModuleTestCase;
 
@@ -152,7 +153,7 @@ final class PendingErasuresTest extends ModuleTestCase
 
         // Through Mailchimp's own form
         $this->travel(2)->hours();
-        $this->mailchimp->subscribe(self::ANA, ['timestamp_opt' => now()->toIso8601String()]);
+        $this->mailchimp->subscribe(self::ANA);
         $this->travel(2)->hours();
         $this->eraseAsTheCoreDoes(self::ANA);
 
@@ -167,9 +168,9 @@ final class PendingErasuresTest extends ModuleTestCase
         $this->mailchimp->subscribe(self::ANA);
         $this->mailchimp->failure = 503;
         $this->travel(1)->hours();
-        $job = new CheckErasedSubscriberJob($id, self::LIST_ID, FakeMailchimp::hash(self::ANA), now()->getTimestampMs());
+        $job = $this->check();
 
-        $job->withFakeQueueInteractions()->handle($this->processor(), $this->app->make(PendingErasures::class));
+        $job->handle($this->processor(), $this->app->make(PendingErasures::class));
         $job->assertReleased(30);
         $this->assertNotNull($this->row($id)->completed_at);
 
@@ -201,7 +202,8 @@ final class PendingErasuresTest extends ModuleTestCase
         $this->assertNull($this->row($id)->completed_at);
     }
 
-    public function test_a_new_subscription_through_their_form_wins_over_a_stuck_erasure(): void
+    /** Nothing proves who signed up there: anybody can write somebody else's address in that form */
+    public function test_a_stuck_erasure_is_done_though_the_person_came_back_through_their_form(): void
     {
         $id = $this->register(self::ANA);
         $this->mailchimp->failure = 503;
@@ -213,98 +215,47 @@ final class PendingErasuresTest extends ModuleTestCase
 
         $this->assertNull($this->processor()->finish($id));
         $this->assertNotNull($this->row($id)->completed_at);
-        $this->assertTrue($this->mailchimp->has(self::ANA));
-    }
-
-    public function test_whoever_asks_again_after_coming_back_is_erased_though_the_first_one_is_stuck(): void
-    {
-        $id = $this->stuckAndBackThroughTheirForm();
-        $before = $this->stored();
-        $askedMs = now()->getTimestampMs();
-        $queue = Queue::fake([CheckErasedSubscriberJob::class, FinishPendingErasureJob::class]);
-        $this->eraseAsTheCoreDoes(self::ANA);
-
-        // Nothing written by asking: only the job knows
-        $this->assertSame($before, $this->stored());
-        $job = $queue->pushed(CheckErasedSubscriberJob::class)->last();
-        $this->assertInstanceOf(CheckErasedSubscriberJob::class, $job);
-
-        $this->mailchimp->failure = null;
-        $this->travel(1)->minutes();
-        $job->withFakeQueueInteractions()->handle($this->processor(), $this->app->make(PendingErasures::class));
-
         $this->assertFalse($this->mailchimp->has(self::ANA));
-        $this->assertNotNull($this->row($id)->completed_at);
-        $this->assertSame($askedMs, $this->row($id)->asked_ms);
     }
 
-    public function test_they_are_erased_too_when_mailchimp_answers_only_later(): void
+    /**
+     * @return iterable<string, array{int|null, int}>
+     */
+    public static function answersToTheCheck(): iterable
     {
-        $id = $this->stuckAndBackThroughTheirForm();
-        $job = new CheckErasedSubscriberJob($id, self::LIST_ID, FakeMailchimp::hash(self::ANA), now()->getTimestampMs());
-        $job->withFakeQueueInteractions();
-        $this->assertInstanceOf(FakeJob::class, $job->job);
-        $job->job->attempts = 4;
-        $since = $this->row($id)->pending_since;
+        yield 'Mailchimp says they are back' => [null, 1];
+        yield 'Mailchimp never answers' => [503, 4];
+    }
+
+    #[DataProvider('answersToTheCheck')]
+    public function test_one_forgotten_before_it_was_checked_is_written_down_again(?int $failure, int $attempts): void
+    {
+        $this->processor()->finish($this->register(self::ANA));
+        $this->travel(PendingErasures::DAYS_KEPT_ONCE_DONE)->days();
+        $this->mailchimp->subscribe(self::ANA);
+        $askedMs = now()->getTimestampMs();
+        $job = $this->check($attempts);
+        $this->travel(1)->hours();
+        $this->app->make(PendingErasures::class)->forgetDone();
+        $this->assertSame([], $this->stored());
+
+        $this->mailchimp->failure = $failure;
         $job->handle($this->processor(), $this->app->make(PendingErasures::class));
 
-        // Told about from when it started to wait, not from now
-        $this->assertEquals($since, $this->row($id)->pending_since);
-        $this->assertSame(1, $this->row($id)->attempts);
-
+        $this->assertSame($askedMs, PendingErasureModel::query()->sole()->asked_ms);
         $this->mailchimp->failure = null;
         Artisan::call('newsletter:finish-erasures');
         $this->assertFalse($this->mailchimp->has(self::ANA));
+        $this->assertNotNull(PendingErasureModel::query()->sole()->completed_at);
     }
 
-    public function test_they_are_erased_too_when_the_first_one_was_taken_for_over_meanwhile(): void
+    public function test_nothing_is_written_down_again_when_nobody_came_back(): void
     {
-        $id = $this->stuckAndBackThroughTheirForm();
-        $job = new CheckErasedSubscriberJob($id, self::LIST_ID, FakeMailchimp::hash(self::ANA), now()->getTimestampMs());
-        $this->mailchimp->failure = null;
-        $this->processor()->finish($id);
-        $this->assertTrue($this->mailchimp->has(self::ANA));
+        $this->mailchimp->lists = [self::LIST_ID => []];
 
-        $job->withFakeQueueInteractions()->handle($this->processor(), $this->app->make(PendingErasures::class));
+        $this->check()->handle($this->processor(), $this->app->make(PendingErasures::class));
 
-        $this->assertFalse($this->mailchimp->has(self::ANA));
-    }
-
-    public function test_asking_again_for_a_stuck_one_writes_nothing_when_nobody_came_back(): void
-    {
-        $id = $this->register(self::ANA);
-        $this->mailchimp->subscribe(self::ANA);
-        $this->travel(3)->hours();
-        $before = $this->stored();
-
-        new CheckErasedSubscriberJob($id, self::LIST_ID, FakeMailchimp::hash(self::ANA), now()->getTimestampMs())
-            ->withFakeQueueInteractions()->handle($this->processor(), $this->app->make(PendingErasures::class));
-
-        $this->assertSame($before, $this->stored());
-    }
-
-    /** Anybody can write somebody else's address in Mailchimp's form */
-    public function test_a_sign_up_nobody_confirmed_does_not_stop_an_erasure(): void
-    {
-        $id = $this->register(self::ANA);
-        $this->travel(3)->hours();
-        $this->mailchimp->subscribe(self::ANA, ['status' => 'pending', 'timestamp_signup' => now()->toIso8601String()]);
-
-        $this->assertNull($this->processor()->finish($id));
-
-        $this->assertFalse($this->mailchimp->has(self::ANA));
-    }
-
-    public function test_asked_for_again_but_confirmed_before_does_not_stop_it_either(): void
-    {
-        $confirmed = now()->subYear()->toIso8601String();
-        $id = $this->register(self::ANA);
-        $this->travel(3)->hours();
-        $this->mailchimp->subscribe(self::ANA, ['timestamp_signup' => now()->toIso8601String(), 'timestamp_opt' => $confirmed]);
-
-        $this->processor()->finish($id);
-
-        $this->assertFalse($this->mailchimp->has(self::ANA));
+        $this->assertSame([], $this->stored());
     }
 
     public function test_a_failure_keeps_it_waiting_with_the_reason(): void
@@ -597,16 +548,13 @@ final class PendingErasuresTest extends ModuleTestCase
         );
     }
 
-    private function stuckAndBackThroughTheirForm(): string
+    private function check(int $attempts = 1): CheckErasedSubscriberJob
     {
-        $id = $this->register(self::ANA);
-        $this->mailchimp->failure = 503;
-        $this->processor()->finish($id);
-        $this->travel(3)->hours();
-        $this->mailchimp->subscribe(self::ANA, ['timestamp_opt' => now()->toIso8601String()]);
-        $this->travel(3)->hours();
+        $job = new CheckErasedSubscriberJob(self::LIST_ID, FakeMailchimp::hash(self::ANA), now()->getTimestampMs())->withFakeQueueInteractions();
+        $this->assertInstanceOf(FakeJob::class, $job->job);
+        $job->job->attempts = $attempts;
 
-        return $id;
+        return $job;
     }
 
     private function register(string $email): string

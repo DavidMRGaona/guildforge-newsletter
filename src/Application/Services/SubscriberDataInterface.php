@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Modules\Newsletter\Application\Services;
 
 use Modules\Newsletter\Application\DTOs\SubscriberRecord;
-use Modules\Newsletter\Application\DTOs\SubscriberStanding;
-use Modules\Newsletter\Domain\Enums\ErasureOutcome;
 use Modules\Newsletter\Domain\Exceptions\NewsletterProviderException;
 use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
 use SensitiveParameter;
@@ -28,20 +26,17 @@ interface SubscriberDataInterface
     public function record(string $listId, #[SensitiveParameter] SubscriberHash $subscriber): ?SubscriberRecord;
 
     /**
-     * @return SubscriberStanding|null Null only when the list exists and has no such subscriber
+     * @return bool False only when the list exists and has no such subscriber
      *
      * @throws NewsletterProviderException
      */
-    public function standing(string $listId, #[SensitiveParameter] SubscriberHash $subscriber): ?SubscriberStanding;
+    public function isOnList(string $listId, #[SensitiveParameter] SubscriberHash $subscriber): bool;
 
     /**
-     * Returns only once the list no longer has the subscriber, nor anything that identifies them, or
-     * when they signed up again after asking for it. It cannot be undone, and the provider then only
-     * lets the address back through its own form.
-     *
-     * @param  int  $askedMs  When the erasure was asked for, in milliseconds since the epoch
+     * Returns only once the list no longer has the subscriber, nor anything that identifies them. It
+     * cannot be undone, and the provider then only lets the address back through its own form.
      *
      * @throws NewsletterProviderException
      */
-    public function erase(string $listId, #[SensitiveParameter] SubscriberHash $subscriber, int $askedMs): ErasureOutcome;
+    public function erase(string $listId, #[SensitiveParameter] SubscriberHash $subscriber): void;
 }

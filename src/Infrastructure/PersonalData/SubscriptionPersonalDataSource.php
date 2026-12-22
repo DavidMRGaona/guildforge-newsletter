@@ -113,12 +113,13 @@ final readonly class SubscriptionPersonalDataSource implements PersonalDataSourc
             try {
                 match ($erasure->registration) {
                     ErasureRegistration::Waiting => FinishPendingErasureJob::dispatch($erasure->id),
-                    // Nothing was written: they may have come back through the provider's form since the first time
-                    ErasureRegistration::AlreadyWaiting,
-                    ErasureRegistration::AlreadyDone => CheckErasedSubscriberJob::dispatch($erasure->id, $listId, $subscriber->value(), $erasure->askedMs),
+                    // Nothing was written: they may have come back through the provider's form
+                    ErasureRegistration::AlreadyDone => CheckErasedSubscriberJob::dispatch($listId, $subscriber->value(), $erasure->askedMs),
+                    // Its own job, or the hourly command, deletes them whatever they did since
+                    ErasureRegistration::AlreadyWaiting => null,
                 };
             } catch (Throwable $exception) {
-                // The hourly command finds what waits; for one asked for again, see CheckErasedSubscriberJob
+                // The hourly command finds what waits; for one already done, see CheckErasedSubscriberJob
                 Log::error('Newsletter: deleting a subscriber could not be queued', [
                     'erasure_id' => $erasure->id,
                     'exception' => $exception::class,

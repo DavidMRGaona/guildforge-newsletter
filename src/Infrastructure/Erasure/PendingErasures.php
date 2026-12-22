@@ -58,7 +58,18 @@ final readonly class PendingErasures
     public function register(string $listId, #[SensitiveParameter] SubscriberHash $subscriber): RegisteredErasure
     {
         $askedMs = Carbon::now()->getTimestampMs();
+        $erasure = $this->writeDown($listId, $subscriber, $askedMs);
 
+        return is_string($erasure)
+            ? new RegisteredErasure($erasure, ErasureRegistration::Waiting, $askedMs)
+            : new RegisteredErasure($erasure->id, $this->registerAgain($erasure, $subscriber, $askedMs), $askedMs);
+    }
+
+    /**
+     * @return PendingErasureModel|string The id of the new one, or the one there was, locked and untouched
+     */
+    private function writeDown(string $listId, SubscriberHash $subscriber, int $askedMs): PendingErasureModel|string
+    {
         for ($try = 0; $try < self::REGISTER_TRIES; $try++) {
             $id = (string) Str::uuid7();
             $written = PendingErasureModel::query()->insertOrIgnore([
@@ -66,19 +77,19 @@ final readonly class PendingErasures
                 'list_id' => $listId,
                 'subscriber_hash' => Crypt::encryptString($subscriber->value()),
                 'fingerprint' => SubscriberFingerprint::of($subscriber),
-                'pending_since' => $this->stored(Carbon::now()),
+                'pending_since' => $this->stored(Carbon::createFromTimestampMs($askedMs)),
                 'asked_ms' => $askedMs,
             ]);
 
             if ($written === 1) {
-                return new RegisteredErasure($id, ErasureRegistration::Waiting, $askedMs);
+                return $id;
             }
 
             $erasure = $this->of($listId, $subscriber)->lockForUpdate()->first();
 
             // Null when forgetDone() deleted it since: written again
             if ($erasure instanceof PendingErasureModel) {
-                return new RegisteredErasure($erasure->id, $this->registerAgain($erasure, $subscriber, $askedMs), $askedMs);
+                return $erasure;
             }
         }
 
@@ -107,28 +118,24 @@ final readonly class PendingErasures
     }
 
     /**
-     * Asked for again by somebody who came back since: one done opens again, and one still waiting
-     * counts from now on as asked for at that moment, so the new subscription goes too. How long it has
-     * been waiting stays as it was.
-     *
-     * @return bool False when it was forgotten
+     * The person came back after being deleted, and asked for it again at that moment. Written down as
+     * new when the cleaning took the one done away since. One asked for later still, or waiting
+     * already, stays as it is.
      */
-    public function askedAgain(string $id, #[SensitiveParameter] SubscriberHash $subscriber, int $askedMs): bool
+    public function reopen(string $listId, #[SensitiveParameter] SubscriberHash $subscriber, int $askedMs): string
     {
-        return DB::transaction(function () use ($id, $subscriber, $askedMs): bool {
-            $erasure = PendingErasureModel::query()->lockForUpdate()->find($id);
+        return DB::transaction(function () use ($listId, $subscriber, $askedMs): string {
+            $erasure = $this->writeDown($listId, $subscriber, $askedMs);
 
-            if (! $erasure instanceof PendingErasureModel) {
-                return false;
+            if (is_string($erasure)) {
+                return $erasure;
             }
 
-            if ($erasure->completed_at !== null) {
+            if ($erasure->completed_at !== null && $erasure->asked_ms < $askedMs) {
                 $this->open($erasure, $subscriber, $askedMs);
-            } elseif ($erasure->asked_ms < $askedMs) {
-                $erasure->fill(['asked_ms' => $askedMs])->save();
             }
 
-            return true;
+            return $erasure->id;
         });
     }
 
@@ -136,7 +143,7 @@ final readonly class PendingErasures
     {
         $erasure->fill([
             'subscriber_hash' => $subscriber->value(),
-            'pending_since' => Carbon::now(),
+            'pending_since' => Carbon::createFromTimestampMs($askedMs),
             'asked_ms' => $askedMs,
             'signup_asked_ms' => null,
             'attempts' => 0,

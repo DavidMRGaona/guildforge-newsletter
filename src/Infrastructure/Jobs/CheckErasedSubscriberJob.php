@@ -14,18 +14,19 @@ use Modules\Newsletter\Domain\Enums\ConnectionFailure;
 use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
 use Modules\Newsletter\Infrastructure\Erasure\PendingErasureProcessor;
 use Modules\Newsletter\Infrastructure\Erasure\PendingErasures;
+use Modules\Newsletter\Infrastructure\Support\SubscriberFingerprint;
 use SensitiveParameter;
 use Throwable;
 
 /**
- * Somebody deleted from the provider less than a week ago, or still waiting to be, asks to be erased
- * again. Erasing twice must change nothing stored, so nothing is written down: this asks the provider
- * whether they came back through its own form, and only then writes that it was asked for again. One
- * still waiting would otherwise take that new subscription for a later consent, and leave it there.
+ * Somebody deleted from the provider less than a week ago asks to be erased again. Erasing twice must
+ * change nothing stored, so nothing is written down: this asks the provider whether they came back
+ * through its own form, and only then opens the erasure again, or writes it down anew when the
+ * cleaning took it away meanwhile.
  *
  * Accepted: if this job is lost (the queue emptied by hand), nobody asks, and nothing on the site knows
- * they came back. While the provider does not answer it is not lost: the last try writes it down, and
- * the hourly command finds out.
+ * they came back. While the provider does not answer it is not lost: the last try opens the erasure
+ * again, and the hourly command finds out.
  *
  * Encrypted: it carries the hash the provider needs, never the address.
  */
@@ -39,7 +40,6 @@ final class CheckErasedSubscriberJob implements ShouldBeEncrypted, ShouldQueue
     public int $tries = 4;
 
     public function __construct(
-        public readonly string $erasureId,
         public readonly string $listId,
         #[SensitiveParameter] public readonly string $subscriberHash,
         public readonly int $askedMs,
@@ -56,7 +56,7 @@ final class CheckErasedSubscriberJob implements ShouldBeEncrypted, ShouldQueue
     public function handle(PendingErasureProcessor $processor, PendingErasures $erasures): void
     {
         $subscriber = SubscriberHash::fromStored($this->subscriberHash);
-        $failure = $processor->checkAgain($this->erasureId, $this->listId, $subscriber, $this->askedMs);
+        $failure = $processor->checkAgain($this->listId, $subscriber, $this->askedMs);
 
         if (! $failure instanceof ConnectionFailure || $failure === ConnectionFailure::Impersonation) {
             return;
@@ -68,13 +68,13 @@ final class CheckErasedSubscriberJob implements ShouldBeEncrypted, ShouldQueue
             return;
         }
 
-        $erasures->askedAgain($this->erasureId, $subscriber, $this->askedMs);
+        $erasures->reopen($this->listId, $subscriber, $this->askedMs);
     }
 
     public function failed(?Throwable $exception): void
     {
         Log::error('Newsletter: it could not be checked whether an erased subscriber came back', [
-            'erasure_id' => $this->erasureId,
+            'subscriber' => SubscriberFingerprint::forLog(SubscriberHash::fromStored($this->subscriberHash)),
             'exception' => $exception instanceof Throwable ? $exception::class : null,
         ]);
         $this->forgetFailedCopy();
