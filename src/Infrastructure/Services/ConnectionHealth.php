@@ -135,7 +135,8 @@ final readonly class ConnectionHealth implements ConnectionHealthInterface
             return ConnectionCheckRun::skipped();
         }
 
-        $failure = $this->ask($apiKey, $listId)->failure;
+        $answer = $this->ask($apiKey, $listId);
+        $failure = $answer->failure;
 
         // Not an answer of the provider: never recorded as one
         if ($failure === ConnectionFailure::Impersonation) {
@@ -147,7 +148,7 @@ final readonly class ConnectionHealth implements ConnectionHealthInterface
         }
 
         $check = new ConnectionCheck(now()->toImmutable(), $failure);
-        $recording = $this->settings->recordCheck($check, $apiKey, $listId, $startedFrom);
+        $recording = $this->settings->recordCheck($check, $apiKey, $listId, $startedFrom, $answer->signupUrl);
 
         // The key, the list or the last check changed while Mailchimp answered: that answer is
         // about something else and is dropped, together with the notice it would have caused

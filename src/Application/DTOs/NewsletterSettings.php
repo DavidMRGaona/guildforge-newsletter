@@ -22,5 +22,7 @@ final readonly class NewsletterSettings
         public ?string $consentText = null,
         public ?string $privacyUrl = null,
         public ?ConnectionCheck $lastCheck = null,
+        /** The provider's own form for the list: the only way back for an address deleted for good */
+        public ?string $signupUrl = null,
     ) {}
 }

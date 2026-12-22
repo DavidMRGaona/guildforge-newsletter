@@ -106,6 +106,26 @@ onMounted(load);
                     {{ t(`newsletter.profile.status.${status}`) }}
                 </p>
 
+                <p
+                    v-if="
+                        profileNewsletter.signupUrl &&
+                        (status === 'pending' || status === 'unsubscribed')
+                    "
+                    class="text-sm text-base-secondary"
+                    data-testid="newsletter-hosted"
+                >
+                    {{ t('newsletter.subscribe.no_mail') }}
+                    <a
+                        :href="profileNewsletter.signupUrl"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        :class="LINK_CLASS"
+                    >
+                        {{ t('newsletter.subscribe.hosted_form') }}
+                        <span class="sr-only">{{ t('newsletter.subscribe.new_tab') }}</span>
+                    </a>
+                </p>
+
                 <BaseButton
                     v-if="status === 'subscribed'"
                     variant="outline"

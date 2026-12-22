@@ -85,6 +85,24 @@ describe('ProfileNewsletterSection', () => {
         expect(wrapper.get('button').text()).toBe('Suscribirme');
     });
 
+    it('offers the form of Mailchimp to whoever is not subscribed, when there is one', async () => {
+        const signupUrl = 'https://example.us21.list-manage.com/subscribe?u=1&id=2';
+        const profile = { endpoint: ENDPOINT, verified: true, verifyUrl: '/v', signupUrl };
+
+        for (const [status, shown] of [
+            ['unsubscribed', true],
+            ['pending', true],
+            ['subscribed', false],
+        ] as const) {
+            fetchMock.mockResolvedValue(answer(200, { status }));
+            const wrapper = await mountSection(profile);
+
+            expect(
+                wrapper.find(`[data-testid="newsletter-hosted"] a[href="${signupUrl}"]`).exists()
+            ).toBe(shown);
+        }
+    });
+
     it('explains a bounced address and offers no button', async () => {
         fetchMock.mockResolvedValue(answer(200, { status: 'blocked' }));
 

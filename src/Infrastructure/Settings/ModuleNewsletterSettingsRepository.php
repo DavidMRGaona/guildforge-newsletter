@@ -22,10 +22,12 @@ use Modules\Newsletter\Application\DTOs\NewsletterSettings;
 use Modules\Newsletter\Application\Services\NewsletterSettingsRepositoryInterface;
 use Modules\Newsletter\Domain\Enums\ConnectionFailure;
 use Modules\Newsletter\Domain\Enums\NewsletterProviderName;
+use Modules\Newsletter\Domain\Exceptions\NewsletterSettingsUnreadableException;
 use Modules\Newsletter\Domain\ValueObjects\ConnectionCheck;
 use Modules\Newsletter\Domain\ValueObjects\MailchimpApiKey;
 use Modules\Newsletter\Domain\ValueObjects\MailchimpListId;
 use SensitiveParameter;
+use Throwable;
 
 /**
  * The settings live in the module's own row of the settings table ("module_settings:newsletter"),
@@ -53,6 +55,37 @@ final class ModuleNewsletterSettingsRepository implements NewsletterSettingsRepo
         return $this->read ??= $this->load();
     }
 
+    public function current(): NewsletterSettings
+    {
+        try {
+            $value = SettingModel::query()->where('key', 'module_settings:'.self::MODULE)->value('value');
+        } catch (Throwable) {
+            throw NewsletterSettingsUnreadableException::because('the row could not be read');
+        }
+
+        if ($value === null || $value === '') {
+            return new NewsletterSettings;
+        }
+
+        $raw = is_string($value) ? json_decode($value, true) : null;
+
+        if (! is_array($raw)) {
+            throw NewsletterSettingsUnreadableException::because('the row is not a list of settings');
+        }
+
+        $settings = $this->fromRaw($raw);
+
+        if (! $settings->apiKey instanceof MailchimpApiKey && ($this->string($raw, 'api_key') !== null || $this->string($raw, 'list_id') !== null)) {
+            throw NewsletterSettingsUnreadableException::because('there is a list or a key, but no key that works');
+        }
+
+        if ($settings->listId === null && $this->string($raw, 'list_id') !== null) {
+            throw NewsletterSettingsUnreadableException::because('the list is not one of the provider');
+        }
+
+        return $settings;
+    }
+
     private function load(): NewsletterSettings
     {
         return $this->fromRaw($this->store->stored(self::MODULE));
@@ -71,6 +104,7 @@ final class ModuleNewsletterSettingsRepository implements NewsletterSettingsRepo
             consentText: $this->string($raw, 'consent_text'),
             privacyUrl: $this->string($raw, 'privacy_url'),
             lastCheck: $this->lastCheck($raw['last_check'] ?? null),
+            signupUrl: $this->string($raw, 'signup_url'),
         );
     }
 
@@ -86,9 +120,10 @@ final class ModuleNewsletterSettingsRepository implements NewsletterSettingsRepo
         #[SensitiveParameter] MailchimpApiKey $checkedKey,
         string $checkedListId,
         ?ConnectionCheck $startedFrom,
+        ?string $signupUrl = null,
     ): CheckRecording {
         // A lock that cannot be taken throws: the caller reports the check as not run
-        return $this->withWriteLock(function () use ($check, $checkedKey, $checkedListId, $startedFrom): CheckRecording {
+        return $this->withWriteLock(function () use ($check, $checkedKey, $checkedListId, $startedFrom, $signupUrl): CheckRecording {
             // The table itself: the settings cache of the core can hold a row older than a save
             $saved = $this->fromRaw($this->readTable());
 
@@ -106,6 +141,7 @@ final class ModuleNewsletterSettingsRepository implements NewsletterSettingsRepo
                 consentText: $saved->consentText,
                 privacyUrl: $saved->privacyUrl,
                 lastCheck: $check,
+                signupUrl: $signupUrl ?? $saved->signupUrl,
             ));
 
             return CheckRecording::written($saved->lastCheck);
@@ -163,6 +199,7 @@ final class ModuleNewsletterSettingsRepository implements NewsletterSettingsRepo
                 'checked_at' => $lastCheck->checkedAt->setTimezone(new DateTimeZone('UTC'))->format(DateTimeInterface::ATOM),
                 'failure' => $lastCheck->failure?->value,
             ] : null,
+            'signup_url' => $settings->signupUrl,
         ]);
     }
 

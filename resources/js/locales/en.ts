@@ -44,6 +44,8 @@ export default {
             new_tab: '(opens in a new tab)',
             check_your_email:
                 'Check your email: we have sent you a link to confirm the subscription.',
+            no_mail: 'If it does not arrive in a few minutes, sign up from',
+            hosted_form: 'the Mailchimp form',
             errors: {
                 failed: 'It could not be sent. Try again in a few minutes.',
                 too_many: 'Too many attempts. Wait a few minutes and try again.',

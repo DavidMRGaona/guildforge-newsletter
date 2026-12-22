@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Modules\Newsletter\Tests\Feature\Console;
 
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Modules\Newsletter\Application\Services\NewsletterAvailabilityInterface;
 use Modules\Newsletter\Application\Services\NewsletterSettingsRepositoryInterface;
+use Modules\Newsletter\Console\Commands\CheckConnectionCommand;
 use Modules\Newsletter\Tests\Support\ConfiguresNewsletter;
 use Tests\Support\Modules\ModuleTestCase;
 
@@ -25,6 +27,7 @@ final class CheckConnectionCommandTest extends ModuleTestCase
     {
         parent::setUp();
 
+        $this->app->make(Kernel::class)->registerCommand($this->app->make(CheckConnectionCommand::class));
         Http::preventStrayRequests();
         Notification::fake();
     }

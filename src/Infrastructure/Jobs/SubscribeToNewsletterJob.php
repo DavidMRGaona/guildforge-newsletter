@@ -9,6 +9,7 @@ use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Modules\Newsletter\Application\Services\ConnectionHealthInterface;
 use Modules\Newsletter\Application\Services\NewsletterProviderInterface;
@@ -17,6 +18,9 @@ use Modules\Newsletter\Domain\Enums\ConnectionFailure;
 use Modules\Newsletter\Domain\Enums\SubscribeOutcome;
 use Modules\Newsletter\Domain\Exceptions\NewsletterProviderException;
 use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
+use Modules\Newsletter\Infrastructure\Erasure\PendingErasureProcessor;
+use Modules\Newsletter\Infrastructure\Erasure\PendingErasures;
+use Modules\Newsletter\Infrastructure\Support\SubscriberFingerprint;
 use SensitiveParameter;
 use Throwable;
 
@@ -27,7 +31,7 @@ use Throwable;
  * carries only the address and the name: the provider, with its key, is resolved in handle(), so
  * the key is never serialized. A failure the retries cannot fix (key refused, list gone, nothing
  * configured) gives up at once; the rest is tried again with waits. Giving up happens inside
- * handle(), which logs only the subscriber hash, counts the failure and returns, so the worker
+ * handle(), which logs only the subscriber's fingerprint, counts the failure and returns, so the worker
  * never sees a failed job and never writes it to failed_jobs. failed() stays as a safety net for
  * what handle() cannot catch (a timeout, a worker killed mid-job): it does the same and removes the
  * copy the worker writes.
@@ -46,13 +50,19 @@ final class SubscribeToNewsletterJob implements ShouldBeEncrypted, ShouldQueue
         ConnectionFailure::InvalidApiKey,
         ConnectionFailure::ListNotFound,
         ConnectionFailure::NotConfigured,
+        ConnectionFailure::UnreadableRecord,
         ConnectionFailure::Impersonation,
     ];
+
+    /** Seconds since the epoch when it was asked for; null in a job queued before this was kept */
+    public readonly ?int $requestedAt;
 
     public function __construct(
         #[SensitiveParameter] public readonly string $email,
         #[SensitiveParameter] public readonly ?string $name = null,
-    ) {}
+    ) {
+        $this->requestedAt = Carbon::now()->getTimestamp();
+    }
 
     /**
      * @return list<int> Seconds to wait before each retry
@@ -68,6 +78,10 @@ final class SubscribeToNewsletterJob implements ShouldBeEncrypted, ShouldQueue
         $health ??= app(ConnectionHealthInterface::class);
 
         try {
+            if (! $this->mayStillJoin()) {
+                return;
+            }
+
             $outcome = $provider->subscribe($this->email, $this->name);
         } catch (Throwable $e) {
             $permanent = $e instanceof NewsletterProviderException && in_array($e->failure, self::PERMANENT, true);
@@ -92,6 +106,33 @@ final class SubscribeToNewsletterJob implements ShouldBeEncrypted, ShouldQueue
         };
     }
 
+    /**
+     * Not when the person's data was erased after they asked to join: it would put them back on the
+     * list. Asked for after an erasure still waiting, that one goes first, or it would delete the
+     * new subscription later.
+     *
+     * @throws NewsletterProviderException when the erasure cannot be done yet
+     */
+    private function mayStillJoin(): bool
+    {
+        $erasures = app(PendingErasures::class);
+        $subscriber = SubscriberHash::fromEmail($this->email);
+
+        if ($erasures->erasedSince($subscriber, $this->requestedAt ?? 0)) {
+            return false;
+        }
+
+        foreach ($erasures->waitingFor($subscriber) as $id) {
+            $failure = app(PendingErasureProcessor::class)->finish($id);
+
+            if ($failure instanceof ConnectionFailure) {
+                throw NewsletterProviderException::because($failure, 'erase before subscribing');
+            }
+        }
+
+        return true;
+    }
+
     private function working(SubscribeFailureCounterInterface $failures, ConnectionHealthInterface $health): void
     {
         $failures->reset();
@@ -110,7 +151,7 @@ final class SubscribeToNewsletterJob implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
-     * The subscription will not be tried again: log the hash (never the message: an exception may
+     * The subscription will not be tried again: log the fingerprint (never the message: an exception may
      * carry the address) and count the failure, unless nothing left the site. Failures in a row ask for a connection check.
      */
     private function giveUp(?Throwable $exception, SubscribeFailureCounterInterface $failures, ConnectionHealthInterface $health): void
@@ -118,7 +159,7 @@ final class SubscribeToNewsletterJob implements ShouldBeEncrypted, ShouldQueue
         $failure = $exception instanceof NewsletterProviderException ? $exception->failure : null;
 
         Log::warning('Newsletter: a subscription could not be sent to the provider', [
-            'subscriber_hash' => SubscriberHash::fromEmail($this->email)->value(),
+            'subscriber' => SubscriberFingerprint::forLog(SubscriberHash::fromEmail($this->email)),
             'failure' => $failure->value ?? ($exception instanceof Throwable ? $exception::class : 'unknown'),
         ]);
 

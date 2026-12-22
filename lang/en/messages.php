@@ -34,6 +34,7 @@ return [
             'api_key_stored' => 'A key is saved and is never shown again. Leave this empty to keep it or type another one to change it.',
             'server' => 'Taken from the key: whatever follows the last dash.',
             'list' => 'Press "Test connection" to load the lists of the account.',
+            'list_changed' => 'The copy and the erasure of a person\'s data only look at the list saved here. If you change it, whoever is still on the old one is left out: delete it or empty it in Mailchimp.',
             'consent_text' => 'Shown next to the box that must be ticked to subscribe.',
             'privacy_url' => 'A full address (https://…) or a path of this site (/privacy).',
         ],
@@ -63,6 +64,7 @@ return [
             'list_not_found' => 'No list is chosen, or it no longer exists in the account.',
             'request_failed' => 'Mailchimp refused the request.',
             'not_configured' => 'The API key or the list is missing.',
+            'unreadable_record' => 'Who had to be deleted cannot be read because the application key changed. They have to be deleted by hand in Mailchimp.',
             'impersonation' => 'Mailchimp is not called while you impersonate another account.',
         ],
 
@@ -97,6 +99,30 @@ return [
                 'body' => 'The connection with Mailchimp works, but several sign-ups in a row have been refused. The newsletter is still shown on the site.',
                 'hint' => 'This usually happens when the Mailchimp list has required fields (in the audience) that the form does not ask for. Review those fields in Mailchimp and try a test sign-up.',
             ],
+        ],
+    ],
+
+    'erasures' => [
+        'label' => 'People still to be deleted from Mailchimp',
+        'description' => 'A notice, for whoever configures the newsletter, when somebody who asked for their data to be erased cannot be deleted from Mailchimp.',
+        'mandatory_reason' => 'Somebody\'s data should already be erased.',
+        'notice' => '{1} :count person still has to be deleted from Mailchimp|[2,*] :count people still have to be deleted from Mailchimp',
+        'mail' => [
+            'body' => '{1} The data of :count person was erased from the site, but Mailchimp still keeps them on the newsletter list.|[2,*] The data of :count people was erased from the site, but Mailchimp still keeps them on the newsletter list.',
+            'hint' => 'The site tries every hour. If it does not sort itself out, check the key and the list in the newsletter settings.',
+        ],
+        'panel' => [
+            'heading' => '{1} :count person still has to be deleted from Mailchimp|[2,*] :count people still have to be deleted from Mailchimp',
+            'since' => 'Their data is already erased from the site. The oldest one has been waiting since :date. The site tries every hour.',
+            'reason' => 'Last attempt: :reason',
+            'retry' => 'Try again now',
+            'retrying' => 'Trying again',
+            'retrying_body' => 'Open the page again in a few minutes to see whether anybody is left.',
+            'give_up' => 'Count as deleted',
+            'give_up_heading' => 'Count the people waiting as deleted',
+            'give_up_description' => 'The site will stop trying to delete them and will not be able to try again. Use it only when they are no longer in Mailchimp, for instance because the account or the list is gone. Those not tried yet keep waiting.',
+            'give_up_confirmation' => 'I have checked that they are no longer in Mailchimp',
+            'gave_up' => '{0} There was nobody to count as deleted|{1} :count person was counted as deleted|[2,*] :count people were counted as deleted',
         ],
     ],
 

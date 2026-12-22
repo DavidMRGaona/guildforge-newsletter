@@ -16,6 +16,7 @@ use Modules\Newsletter\Domain\Enums\ConnectionFailure;
 use Modules\Newsletter\Domain\Exceptions\NewsletterProviderException;
 use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
 use Modules\Newsletter\Infrastructure\Services\ProfileNewsletterService;
+use Modules\Newsletter\Infrastructure\Support\SubscriberFingerprint;
 use SensitiveParameter;
 use Throwable;
 
@@ -23,7 +24,7 @@ use Throwable;
  * Takes an address off the list, outside the request, when the person asks for it in their profile.
  *
  * Encrypted like the subscription (the queue is the database and failed jobs keep their payload).
- * A failure the retries cannot fix gives up inside handle(), which logs only the subscriber hash,
+ * A failure the retries cannot fix gives up inside handle(), which logs only the subscriber's fingerprint,
  * so the worker never writes the address to failed_jobs; what handle() cannot catch (a timeout)
  * ends in failed(). Giving up forgets the remembered status, so the profile asks the provider
  * again and tells the truth.
@@ -106,7 +107,7 @@ final class UnsubscribeFromNewsletterJob implements ShouldBeEncrypted, ShouldQue
         $failure = $exception instanceof NewsletterProviderException ? $exception->failure : null;
 
         Log::warning('Newsletter: an unsubscription could not be sent to the provider', [
-            'subscriber_hash' => SubscriberHash::fromEmail($this->email)->value(),
+            'subscriber' => SubscriberFingerprint::forLog(SubscriberHash::fromEmail($this->email)),
             'failure' => $failure->value ?? ($exception instanceof Throwable ? $exception::class : 'unknown'),
         ]);
 

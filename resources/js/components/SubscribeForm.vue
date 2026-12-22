@@ -166,17 +166,24 @@ async function submit(): Promise<void> {
 
 <template>
     <div class="relative">
-        <p
+        <div
             v-if="done"
             ref="doneMessage"
             role="status"
             tabindex="-1"
             data-subscribe-done
-            class="rounded-md text-sm focus:outline-none"
+            class="space-y-2 rounded-md text-sm focus:outline-none"
             :class="dark ? 'text-neutral-100' : 'text-base-primary'"
         >
-            {{ done }}
-        </p>
+            <p>{{ done }}</p>
+            <p v-if="signupUrl" :class="textClass" data-subscribe-hosted>
+                {{ t('newsletter.subscribe.no_mail') }}
+                <a :href="signupUrl" target="_blank" rel="noopener noreferrer" :class="linkClass">
+                    {{ t('newsletter.subscribe.hosted_form') }}
+                    <span class="sr-only">{{ t('newsletter.subscribe.new_tab') }}</span>
+                </a>
+            </p>
+        </div>
 
         <form
             v-else

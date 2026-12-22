@@ -12,6 +12,7 @@ use App\Application\Mail\DTOs\MailCategoryDTO;
 use App\Application\Modules\DTOs\PagePrefixDTO;
 use App\Application\Modules\DTOs\PermissionDTO;
 use App\Application\Modules\DTOs\SlotRegistrationDTO;
+use App\Application\PersonalData\Contracts\PersonalDataSourceInterface;
 use App\Domain\Events\RegistrationFieldsSubmitted;
 use App\Modules\ModuleServiceProvider;
 use Filament\Pages\Page;
@@ -31,10 +32,12 @@ use Modules\Newsletter\Application\Services\ProfileNewsletterServiceInterface;
 use Modules\Newsletter\Application\Services\SubscribeFailureCounterInterface;
 use Modules\Newsletter\Application\Services\SubscriptionRequesterInterface;
 use Modules\Newsletter\Console\Commands\CheckConnectionCommand;
+use Modules\Newsletter\Console\Commands\FinishErasuresCommand;
 use Modules\Newsletter\Filament\Pages\NewsletterSettingsPage;
 use Modules\Newsletter\Filament\SiteBlocks\SubscribeSiteBlock;
 use Modules\Newsletter\Infrastructure\Analytics\NewsletterUsageEvents;
 use Modules\Newsletter\Infrastructure\Knowledge\NewsletterAvailableCapability;
+use Modules\Newsletter\Infrastructure\PersonalData\SubscriptionPersonalDataSource;
 use Modules\Newsletter\Infrastructure\Providers\ConfiguredNewsletterProvider;
 use Modules\Newsletter\Infrastructure\Providers\NewsletterProviderFactory;
 use Modules\Newsletter\Infrastructure\Registration\SubscribeAfterRegistration;
@@ -57,6 +60,9 @@ final class NewsletterServiceProvider extends ModuleServiceProvider
 {
     /** Mail and bell category of the notice that Mailchimp stopped working */
     public const string MAIL_PROVIDER_DOWN = 'newsletter.provider-down';
+
+    /** Mail and bell category of the subscribers the provider still has to delete */
+    public const string MAIL_ERASURES_WAITING = 'newsletter.erasures-waiting';
 
     public function moduleName(): string
     {
@@ -100,6 +106,16 @@ final class NewsletterServiceProvider extends ModuleServiceProvider
     public function registerRegistrationFields(): array
     {
         return [SubscribeOnRegistrationField::class];
+    }
+
+    /**
+     * The site keeps no subscribers, but it sends them to Mailchimp: that counts as keeping them.
+     *
+     * @return array<class-string<PersonalDataSourceInterface>>
+     */
+    public function registerPersonalDataSources(): array
+    {
+        return [SubscriptionPersonalDataSource::class];
     }
 
     /**
@@ -152,6 +168,7 @@ final class NewsletterServiceProvider extends ModuleServiceProvider
             // An address nobody proved theirs is never read or changed (ProfileNewsletterController)
             'verified' => auth()->user()?->hasVerifiedEmail() === true,
             'verifyUrl' => route('verification.notice', absolute: false),
+            'signupUrl' => app(NewsletterSettingsRepositoryInterface::class)->get()->signupUrl,
         ] : null);
     }
 
@@ -169,6 +186,18 @@ final class NewsletterServiceProvider extends ModuleServiceProvider
                 section: 'newsletter::messages.provider_down.section',
                 label: 'newsletter::messages.provider_down.label',
                 description: 'newsletter::messages.provider_down.description',
+                audience: static fn (object $user): bool => app(AuthorizationServiceInterface::class)
+                    ->can($user, NewsletterSettingsPage::PERMISSION),
+                icon: 'mail',
+                site: true,
+            ),
+            // Mandatory: a person's data is still where they asked for it not to be
+            MailCategoryDTO::mandatory(
+                key: self::MAIL_ERASURES_WAITING,
+                section: 'newsletter::messages.provider_down.section',
+                label: 'newsletter::messages.erasures.label',
+                description: 'newsletter::messages.erasures.description',
+                reason: 'newsletter::messages.erasures.mandatory_reason',
                 audience: static fn (object $user): bool => app(AuthorizationServiceInterface::class)
                     ->can($user, NewsletterSettingsPage::PERMISSION),
                 icon: 'mail',
@@ -258,7 +287,7 @@ final class NewsletterServiceProvider extends ModuleServiceProvider
     private function registerConnectionCheck(): void
     {
         if ($this->app->runningInConsole()) {
-            $this->commands([CheckConnectionCommand::class]);
+            $this->commands([CheckConnectionCommand::class, FinishErasuresCommand::class]);
         }
 
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
@@ -272,6 +301,10 @@ final class NewsletterServiceProvider extends ModuleServiceProvider
             $schedule->command('newsletter:check-connection --recheck')
                 ->everyThirtyMinutes()
                 ->withoutOverlapping(10);
+
+            $schedule->command('newsletter:finish-erasures')
+                ->hourlyAt(20)
+                ->withoutOverlapping(120);
         });
     }
 

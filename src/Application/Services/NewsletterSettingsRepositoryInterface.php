@@ -6,6 +6,7 @@ namespace Modules\Newsletter\Application\Services;
 
 use Modules\Newsletter\Application\DTOs\CheckRecording;
 use Modules\Newsletter\Application\DTOs\NewsletterSettings;
+use Modules\Newsletter\Domain\Exceptions\NewsletterSettingsUnreadableException;
 use Modules\Newsletter\Domain\ValueObjects\ConnectionCheck;
 use Modules\Newsletter\Domain\ValueObjects\MailchimpApiKey;
 
@@ -16,6 +17,15 @@ interface NewsletterSettingsRepositoryInterface
      * decrypted any more included).
      */
     public function get(): NewsletterSettings;
+
+    /**
+     * What is saved, read strictly and straight from its table: for personal data, where «nothing is
+     * configured» means that nobody was ever sent to the provider and must never stand for a failure.
+     *
+     * @throws NewsletterSettingsUnreadableException when it cannot be read, a saved key cannot be
+     *                                               decrypted or a list is saved without its key
+     */
+    public function current(): NewsletterSettings;
 
     /**
      * Replace every saved value (the key is encrypted).
@@ -31,6 +41,7 @@ interface NewsletterSettingsRepositoryInterface
      * table and never from a cache.
      *
      * @param  ConnectionCheck|null  $startedFrom  The saved last check when the check began
+     * @param  string|null  $signupUrl  The provider's own form for the list; null keeps the saved one
      * @return CheckRecording What was written and which check it replaced (the one that decides
      *                        whether this is a new outage), or a refusal
      *
@@ -41,5 +52,6 @@ interface NewsletterSettingsRepositoryInterface
         #[\SensitiveParameter] MailchimpApiKey $checkedKey,
         string $checkedListId,
         ?ConnectionCheck $startedFrom,
+        ?string $signupUrl = null,
     ): CheckRecording;
 }

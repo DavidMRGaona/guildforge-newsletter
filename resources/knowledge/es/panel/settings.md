@@ -1,11 +1,11 @@
 ---
 id: newsletter.panel.settings
 title: Conectar el boletín con Mailchimp
-summary: Cómo conectar la web con tu lista de Mailchimp, probar la conexión y qué hacer si el boletín se oculta o Mailchimp rechaza altas.
+summary: Cómo conectar la web con tu lista de Mailchimp, probar la conexión y qué hacer si se oculta, si rechaza altas o si queda alguien por borrar.
 category: site-settings
 audience: panel
 order: 90
-keywords: [boletín, newsletter, mailchimp, clave de api, api key, lista, audiencia, id de la lista, probar conexión, suscriptores, doble confirmación, consentimiento, el boletín no aparece, boletin oculto, mailchimp falla, mailchimp rechaza altas, campos obligatorios, mailchim, nesletter]
+keywords: [boletín, newsletter, mailchimp, clave de api, api key, lista, audiencia, id de la lista, probar conexión, suscriptores, doble confirmación, consentimiento, el boletín no aparece, boletin oculto, mailchimp falla, mailchimp rechaza altas, borrar suscriptor, personas por borrar, datos personales, campos obligatorios, mailchim, nesletter]
 related: [newsletter.site.subscribe]
 conditions:
   permissions:
@@ -74,6 +74,21 @@ Casi siempre es que la audiencia tiene campos obligatorios que el formulario no 
 1. En Mailchimp, abre la audiencia y revisa sus campos. Quita la obligatoriedad de los que no sean el correo.
 2. Haz un alta de prueba desde la web con una dirección tuya que no esté ya en la lista: una ya suscrita o pendiente no cuenta como alta y no reinicia el aviso.
 3. Cuando una sale bien, el aviso desaparece.
+
+## Quien pide que se borren sus datos
+
+Cuando se borran los datos de una persona, la web la borra también de la lista de Mailchimp, para siempre. No tienes que hacer nada. Si se da de baja solo del boletín, Mailchimp conserva su dirección marcada como baja.
+
+- **Solo mira la lista guardada aquí.** Si la persona está en otra audiencia de tu cuenta de Mailchimp, o en la lista que usabas antes, bórrala allí a mano.
+- **Si Mailchimp no responde**, la web lo intenta cada hora hasta conseguirlo. Mientras tanto, los ajustes del boletín dicen cuántas personas quedan y por qué, y te llega un aviso.
+- **Volver a suscribirse.** Mailchimp solo deja volver a una dirección borrada desde su propio formulario. Por eso la web ofrece un enlace a ese formulario a quien no recibe el correo de confirmación.
+
+Con **Reintentar ahora** la web lo intenta sin esperar a la hora siguiente. Si el motivo es la clave o la lista, arréglalas primero: la clave tiene que ser de la misma cuenta de Mailchimp.
+
+> [!WARNING]
+> **Dar por borradas** hace que la web deje de intentarlo, y no se puede deshacer. Úsalo solo si has comprobado que esas personas ya no están en Mailchimp, por ejemplo porque la cuenta ya no existe.
+
+Mientras la clave o la lista no funcionen, nadie podrá descargar una copia de sus datos. Si ya no usas Mailchimp, desactiva el módulo, pero antes comprueba que no quede nadie por borrar.
 
 ## Si algo no sale bien
 
