@@ -33,7 +33,7 @@ return [
             'api_key' => 'Se crea en Mailchimp, en Profile → Extras → API keys.',
             'api_key_stored' => 'Hay una clave guardada, que no se vuelve a mostrar. Déjalo vacío para conservarla o escribe otra para cambiarla.',
             'server' => 'Sale de la clave: lo que va tras el último guion.',
-            'list' => 'Pulsa «Probar conexión» para cargar las listas de la cuenta.',
+            'list' => 'Pulsa "Probar conexión" para cargar las listas de la cuenta.',
             'consent_text' => 'Acompaña a la casilla que hay que marcar para suscribirse.',
             'privacy_url' => 'Una dirección completa (https://…) o una ruta de esta web (/privacidad).',
         ],

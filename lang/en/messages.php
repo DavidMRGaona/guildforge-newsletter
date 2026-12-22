@@ -33,7 +33,7 @@ return [
             'api_key' => 'Created in Mailchimp, under Profile → Extras → API keys.',
             'api_key_stored' => 'A key is saved and is never shown again. Leave this empty to keep it or type another one to change it.',
             'server' => 'Taken from the key: whatever follows the last dash.',
-            'list' => 'Press «Test connection» to load the lists of the account.',
+            'list' => 'Press "Test connection" to load the lists of the account.',
             'consent_text' => 'Shown next to the box that must be ticked to subscribe.',
             'privacy_url' => 'A full address (https://…) or a path of this site (/privacy).',
         ],

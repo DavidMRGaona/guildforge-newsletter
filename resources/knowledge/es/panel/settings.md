@@ -34,7 +34,7 @@ Hace falta el permiso **Configurar el boletín**, que se da a mano en el editor 
 
 Al guardar, la web comprueba siempre la conexión y anota la fecha y el resultado. Los ajustes se guardan aunque la conexión falle, pero entonces el boletín no se ofrece en la web.
 
-La clave se guarda cifrada y no se vuelve a mostrar. Para conservar la guardada, deja el campo vacío al guardar; para cambiarla, escribe otra.
+La clave se guarda cifrada y no se vuelve a mostrar. Para conservar la guardada, deja el campo vacío al guardar. Para cambiarla, escribe otra.
 
 ## Qué dice el aviso de arriba
 
@@ -49,16 +49,16 @@ Los fallos que puede explicar son: Mailchimp no responde, no acepta la clave, fa
 
 Mientras la conexión funciona, el boletín aparece en estos sitios, y en ninguno cuando está oculto:
 
-- **El bloque «Suscripción al boletín»**, que añades al pie (*Sitio web → Pie de página*), a una ventana emergente o a la página de enlaces, si la web la tiene. Sus ajustes son el **Texto de presentación**, el **Texto del botón** y **Pedir el nombre**. En el pie sale compacto, para que no pese más que las demás columnas: el correo y el botón van en la misma fila (en pantallas pequeñas, uno debajo del otro) y el consentimiento va en letra pequeña con el enlace a la política en la misma frase. En una ventana emergente y en la página de enlaces sale completo.
+- **El bloque "Suscripción al boletín"**, que añades al pie (*Sitio web → Pie de página*), a una ventana emergente o a la página de enlaces, si la web la tiene. Sus ajustes son el **Texto de presentación**, el **Texto del botón** y **Pedir el nombre**. En el pie sale compacto, para que no pese más que las demás columnas: el correo y el botón van en la misma fila (en pantallas pequeñas, uno debajo del otro) y el consentimiento va en letra pequeña con el enlace a la política en la misma frase. En una ventana emergente y en la página de enlaces sale completo.
 - **La página `/newsletter`.** Para enlazarla, crea un enlace a `/newsletter` en el menú público.
-- **La sección «Boletín» de Ajustes de la cuenta** de cada persona y una casilla en el registro.
+- **La sección "Boletín" de Ajustes de la cuenta** de cada persona y una casilla en el registro.
 
 ## Si Mailchimp falla
 
 Qué hace la web cuando algo va mal:
 
 - **Se oculta el boletín.** Cuando una comprobación falla, desaparecen el bloque, la página, la sección de Ajustes de la cuenta y la casilla del registro. Si Mailchimp solo tarda en responder, no se oculta a la primera: hacen falta dos respuestas fallidas seguidas, separadas al menos diez minutos. Una clave rechazada o una lista que ya no existe lo ocultan a la primera.
-- **Se avisa a quien configura el boletín**, una sola vez por caída, por la campana y por correo según las preferencias de cada persona (el aviso se llama «Aviso de que Mailchimp ha dejado de funcionar»).
+- **Se avisa a quien configura el boletín**, una sola vez por caída, por la campana y por correo según las preferencias de cada persona (el aviso se llama "Aviso de que Mailchimp ha dejado de funcionar").
 - **Vuelve solo.** La web comprueba la conexión cada día y, mientras el boletín está oculto, cada 30 minutos. En cuanto Mailchimp responde bien, el boletín reaparece sin que hagas nada. También puedes arreglar la clave o la lista y guardar los ajustes: si la conexión funciona, vuelve al momento. Al revés, si guardas mientras Mailchimp no responde, el boletín se oculta al momento: el guardado no espera confirmación.
 - **Tres altas fallidas seguidas** piden una comprobación extra, pero nunca ocultan el boletín por sí solas.
 
@@ -67,7 +67,7 @@ Qué hace la web cuando algo va mal:
 
 ## Si Mailchimp rechaza las altas
 
-Si la conexión funciona pero llegan varias altas seguidas rechazadas, la página muestra el aviso **Mailchimp ha rechazado o fallado varias altas seguidas** y se avisa una vez, a quien configura el boletín, con «Mailchimp rechaza las altas del boletín». El boletín sigue visible. Un alta que sale bien reinicia la cuenta.
+Si la conexión funciona pero llegan varias altas seguidas rechazadas, la página muestra el aviso **Mailchimp ha rechazado o fallado varias altas seguidas** y se avisa una vez, a quien configura el boletín, con "Mailchimp rechaza las altas del boletín". El boletín sigue visible. Un alta que sale bien reinicia la cuenta.
 
 Casi siempre es que la audiencia tiene campos obligatorios que el formulario no pide. Para arreglarlo:
 
