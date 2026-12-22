@@ -17,9 +17,9 @@ El boletín de {{site_name}} te cuenta las novedades por correo. Te apuntas tú,
 
 Puedes hacerlo desde varios sitios, y es lo mismo en todos:
 
-- el formulario del **pie de la página**, de una ventana emergente o de la página de enlaces, si {{site_name}} lo ha puesto;
-- la página **Boletín**;
-- la sección **Boletín** de **Ajustes de la cuenta**;
+- el formulario del **pie de la página**, de una ventana emergente o de la página de enlaces, si {{site_name}} lo ha puesto.
+- la página **Boletín**.
+- la sección **Boletín** de **Ajustes de la cuenta**.
 - la casilla **Quiero recibir el boletín** al crear tu cuenta.
 
 Desde el formulario:
@@ -28,7 +28,7 @@ Desde el formulario:
 2. Marca la casilla del consentimiento. Es obligatoria: sin ella no se envía.
 3. Pulsa **Suscribirme**.
 
-Te aparece el mensaje «Revisa tu correo». Si tienes la sesión iniciada, el correo y el nombre de tu cuenta ya vienen puestos.
+Te aparece el mensaje "Revisa tu correo". Si tienes la sesión iniciada, el correo y el nombre de tu cuenta ya vienen puestos.
 
 [[action:newsletter.show|Ir a la página del boletín]]
 
@@ -52,7 +52,7 @@ Tienes dos formas:
 
 Puedes volver a apuntarte cuando quieras, desde el mismo sitio, con **Suscribirme**.
 
-## La sección «Boletín» de Ajustes de la cuenta
+## La sección "Boletín" de Ajustes de la cuenta
 
 Cuando la abres, la web pregunta a Mailchimp y te dice en qué estado estás:
 
@@ -73,5 +73,5 @@ Siempre se usa el correo de tu cuenta, nunca otro.
 
 ## Si algo no sale bien
 
-- **Pone «Has hecho demasiados intentos»**: espera unos minutos y vuelve a probar.
+- **Pone "Has hecho demasiados intentos"**: espera unos minutos y vuelve a probar.
 - **No me llega el correo de confirmación**: revisa que escribiste bien la dirección y mira el spam. Si ya estabas suscrito o pendiente, no se vuelve a enviar y la web no te lo dice.
