@@ -184,11 +184,11 @@ El orden se decide en milisegundos con lo que guarda la fila: cuándo se pidió 
 | Un alta que estaba en cola cuando se pidió el borrado | Se descarta |
 | Un alta que lleva en cola más de 7 días | Se descarta: ya no se puede saber si hubo un borrado después |
 | Un alta pedida en la web con el borrado pendiente en la misma lista | Primero termina el borrado |
-| Alguien se apunta con el formulario de Mailchimp mientras su borrado está atascado | Manda el consentimiento nuevo: el borrado se da por superado y la suscripción se queda. Se compara la fecha del alta o de su confirmación con la del borrado, con 2 minutos de margen |
-| Se pide otra vez un borrado pendiente | No cambia nada, salvo que conste un alta posterior en la web |
-| Se pide otra vez un borrado ya hecho | Si consta un alta posterior en la web, se reabre. Si no, no se escribe nada y `CheckErasedSubscriberJob` pregunta a Mailchimp tras el commit: solo se reabre si la persona ha vuelto, o si Mailchimp no responde en ningún intento |
+| Alguien se apunta con el formulario de Mailchimp mientras su borrado está atascado, y lo confirma | Manda el consentimiento nuevo: el borrado se da por superado y la suscripción se queda. Se compara la fecha de la confirmación (`timestamp_opt`) con la del borrado, con 2 minutos de margen |
+| Lo mismo, pero sin confirmar | Se borra. Cualquiera puede escribir la dirección de otra persona en ese formulario |
+| Se pide otra vez un borrado, pendiente o ya hecho | Si consta un alta posterior en la web, cuenta como pedido ahora. Si no, no se escribe nada y `CheckErasedSubscriberJob` pregunta a Mailchimp tras el commit: solo se anota si la persona ha vuelto por su formulario, o si Mailchimp no responde en ningún intento. Así también se borra a quien volvió mientras el primero estaba atascado |
 
-Se acepta que, si `CheckErasedSubscriberJob` se pierde (por ejemplo, al vaciar la cola a mano), nadie pregunte: a esa persona ya se la borró una vez y nada en la web sabe que volvió.
+Se acepta que, si `CheckErasedSubscriberJob` se pierde (por ejemplo, al vaciar la cola a mano), nadie pregunte: nada en la web sabe que esa persona volvió.
 
 **Avisos y panel.** A quien configura el boletín se le avisa (categoría obligatoria `newsletter.erasures-waiting`) al momento si la clave o la lista no valen, a las 24 horas si Mailchimp no responde y, después, cada semana mientras quede alguien. Los ajustes dicen cuántas personas quedan y por qué, con **Reintentar ahora** y **Dar por borradas**. Este último aparece solo cuando ya toca avisar, dice a cuántas alcanza, actúa solo sobre las que había al abrir el diálogo y pide confirmarlo con una casilla. En el registro quedan sus ids, el motivo de cada una y quién lo hizo. Con el módulo desactivado los pendientes esperan. Desinstalarlo borrando sus datos los pierde.
 

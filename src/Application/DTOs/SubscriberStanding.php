@@ -7,32 +7,32 @@ namespace Modules\Newsletter\Application\DTOs;
 use DateTimeImmutable;
 
 /**
- * Whether somebody is on the list and since when they last asked to be.
+ * Whether somebody is on the list and when they last confirmed they want to be.
  */
 final readonly class SubscriberStanding
 {
     /**
-     * A sign-up of the site already on its way when the erasure was asked for lands a few seconds
-     * after it, and the provider's clock is not ours: neither is a new consent.
+     * The provider's clock is not ours, and a confirmation may cross with the erasure: so close to it,
+     * it is not a new consent.
      */
     public const int MARGIN_SECONDS = 120;
 
-    /** Statuses of somebody who wants the newsletter */
-    private const array WANTS_IT = ['subscribed', 'pending'];
+    private const string CONFIRMED = 'subscribed';
 
     public function __construct(
         public string $status,
-        public ?DateTimeImmutable $signedUpAt,
+        public ?DateTimeImmutable $confirmedAt,
     ) {}
 
     /**
      * Whether they signed up again once the erasure had been asked for (through the provider's own
-     * form: the site finishes the erasure before any sign-up of its own).
+     * form: the site finishes the erasure before any sign-up of its own). Only once confirmed: anybody
+     * can write somebody else's address in that form, and that must not keep their data.
      */
-    public function signedUpAfter(int $milliseconds): bool
+    public function confirmedAfter(int $milliseconds): bool
     {
-        return in_array($this->status, self::WANTS_IT, true)
-            && $this->signedUpAt instanceof DateTimeImmutable
-            && $this->signedUpAt->getTimestamp() > intdiv($milliseconds, 1000) + self::MARGIN_SECONDS;
+        return $this->status === self::CONFIRMED
+            && $this->confirmedAt instanceof DateTimeImmutable
+            && $this->confirmedAt->getTimestamp() > intdiv($milliseconds, 1000) + self::MARGIN_SECONDS;
     }
 }

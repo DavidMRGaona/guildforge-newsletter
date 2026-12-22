@@ -18,13 +18,14 @@ use SensitiveParameter;
 use Throwable;
 
 /**
- * Somebody deleted from the provider less than a week ago asks to be erased again. Erasing twice must
- * change nothing stored, so nothing is written down: this asks the provider whether they came back
- * through its own form, and only then opens the erasure again.
+ * Somebody deleted from the provider less than a week ago, or still waiting to be, asks to be erased
+ * again. Erasing twice must change nothing stored, so nothing is written down: this asks the provider
+ * whether they came back through its own form, and only then writes that it was asked for again. One
+ * still waiting would otherwise take that new subscription for a later consent, and leave it there.
  *
- * Accepted: if this job is lost (the queue emptied by hand), nobody asks. The person was deleted once
- * and nothing on the site knows they came back. While the provider does not answer it is not lost: the
- * last try opens the erasure again, and the hourly command finds out.
+ * Accepted: if this job is lost (the queue emptied by hand), nobody asks, and nothing on the site knows
+ * they came back. While the provider does not answer it is not lost: the last try writes it down, and
+ * the hourly command finds out.
  *
  * Encrypted: it carries the hash the provider needs, never the address.
  */
@@ -67,7 +68,7 @@ final class CheckErasedSubscriberJob implements ShouldBeEncrypted, ShouldQueue
             return;
         }
 
-        $erasures->reopen($this->erasureId, $subscriber, $this->askedMs);
+        $erasures->askedAgain($this->erasureId, $subscriber, $this->askedMs);
     }
 
     public function failed(?Throwable $exception): void

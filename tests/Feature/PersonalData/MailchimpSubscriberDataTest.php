@@ -238,13 +238,14 @@ final class MailchimpSubscriberDataTest extends ModuleTestCase
      */
     public static function signUps(): iterable
     {
-        yield 'before' => [['timestamp_signup' => '2026-06-01T10:00:00+00:00'], ErasureOutcome::Deleted];
+        yield 'before' => [['timestamp_opt' => '2026-06-01T10:00:00+00:00'], ErasureOutcome::Deleted];
         yield 'on its way when it was asked for' => [['status' => 'pending', 'timestamp_signup' => '2026-06-15T12:00:30+00:00'], ErasureOutcome::Deleted];
-        yield 'later' => [['timestamp_signup' => '2026-06-15T13:00:00+00:00'], ErasureOutcome::SignedUpAgain];
-        yield 'later, not confirmed yet' => [['status' => 'pending', 'timestamp_signup' => '2026-06-15T13:00:00+00:00'], ErasureOutcome::SignedUpAgain];
+        yield 'confirmed so close that the clocks may differ' => [['timestamp_opt' => '2026-06-15T12:00:30+00:00'], ErasureOutcome::Deleted];
+        yield 'asked for later, with no confirmation' => [['timestamp_signup' => '2026-06-15T13:00:00+00:00'], ErasureOutcome::Deleted];
+        yield 'later, not confirmed yet' => [['status' => 'pending', 'timestamp_signup' => '2026-06-15T13:00:00+00:00'], ErasureOutcome::Deleted];
         yield 'confirmed later' => [['timestamp_signup' => '2026-06-01T10:00:00+00:00', 'timestamp_opt' => '2026-06-16T10:00:00+00:00'], ErasureOutcome::SignedUpAgain];
-        yield 'later, and left since' => [['status' => 'unsubscribed', 'timestamp_signup' => '2026-06-16T10:00:00+00:00'], ErasureOutcome::Deleted];
-        yield 'no date' => [['timestamp_signup' => ''], ErasureOutcome::Deleted];
+        yield 'later, and left since' => [['status' => 'unsubscribed', 'timestamp_opt' => '2026-06-16T10:00:00+00:00'], ErasureOutcome::Deleted];
+        yield 'no date' => [['timestamp_opt' => ''], ErasureOutcome::Deleted];
     }
 
     /**

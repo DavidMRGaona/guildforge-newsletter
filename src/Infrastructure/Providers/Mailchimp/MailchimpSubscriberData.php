@@ -126,7 +126,7 @@ final readonly class MailchimpSubscriberData implements SubscriberDataInterface
             return ErasureOutcome::Deleted;
         }
 
-        if ($standing->signedUpAfter($askedMs)) {
+        if ($standing->confirmedAfter($askedMs)) {
             return ErasureOutcome::SignedUpAgain;
         }
 
@@ -163,10 +163,8 @@ final readonly class MailchimpSubscriberData implements SubscriberDataInterface
             return null;
         }
 
-        // Asked for, or confirmed: the later of the two
-        $dates = array_filter([$this->instant($member['timestamp_signup'] ?? null), $this->instant($member['timestamp_opt'] ?? null)]);
-
-        return new SubscriberStanding($this->text($member['status'] ?? null) ?? '', $dates === [] ? null : max($dates));
+        // Never timestamp_signup: that is only when it was asked for, by whoever wrote the address
+        return new SubscriberStanding($this->text($member['status'] ?? null) ?? '', $this->instant($member['timestamp_opt'] ?? null));
     }
 
     /**

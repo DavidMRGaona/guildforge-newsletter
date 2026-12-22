@@ -81,7 +81,7 @@ Cuando se borran los datos de una persona, la web la borra también de la lista 
 
 - **Solo mira la lista guardada aquí.** Ni la copia ni el borrado de los datos de una persona llegan a las demás audiencias de tu cuenta de Mailchimp. Si está en alguna, bórrala allí a mano.
 - **Si Mailchimp no responde**, la web lo intenta cada hora hasta conseguirlo. Mientras tanto, los ajustes del boletín dicen cuántas personas quedan y por qué, y te llega un aviso.
-- **Volver a suscribirse.** Si alguien se apunta otra vez con el formulario de Mailchimp antes de que se le borre, se respeta su nueva suscripción. Mailchimp solo deja volver a una dirección borrada desde su propio formulario. Por eso la web ofrece un enlace a ese formulario a quien no recibe el correo de confirmación.
+- **Volver a suscribirse.** Si alguien se apunta otra vez con el formulario de Mailchimp antes de que se le borre, y lo confirma, se respeta su nueva suscripción. Mailchimp solo deja volver a una dirección borrada desde su propio formulario. Por eso la web ofrece un enlace a ese formulario a quien no recibe el correo de confirmación.
 
 ### Si cambias de lista
 

@@ -33,8 +33,9 @@ use Throwable;
  * the reason, for as long as it takes. Repeating one is harmless, and only one worker is with an
  * address at a time.
  *
- * Whoever signs up again through the provider's own form while their erasure is stuck keeps the new
- * subscription: that consent came later. The erasure is then over, with nothing deleted.
+ * Whoever signs up again through the provider's own form while their erasure is stuck, and confirms
+ * it, keeps the new subscription: that consent came later. The erasure is then over, with nothing
+ * deleted, unless they asked to be erased once more after that (checkAgain()).
  */
 final readonly class PendingErasureProcessor
 {
@@ -115,8 +116,8 @@ final readonly class PendingErasureProcessor
     }
 
     /**
-     * Somebody already deleted asks to be erased again and nothing here says they came back: only
-     * the provider knows whether they did, through its own form. Opened again only then.
+     * Somebody deleted already, or waiting to be, asks to be erased again and nothing here says they
+     * came back: only the provider knows whether they did, through its own form. Written down only then.
      *
      * @return ConnectionFailure|null Why it could not be told; null once it is known (and erased)
      */
@@ -130,7 +131,19 @@ final readonly class PendingErasureProcessor
                     return $standing;
                 }
 
-                if (! $standing instanceof SubscriberStanding || $standing->signedUpAfter($askedMs) || ! $this->erasures->reopen($id, $subscriber, $askedMs)) {
+                // Not there, or back again after this one too
+                if (! $standing instanceof SubscriberStanding || $standing->confirmedAfter($askedMs)) {
+                    return null;
+                }
+
+                $waiting = PendingErasureModel::query()->waiting()->find($id);
+
+                // The first one deletes them all the same
+                if ($waiting instanceof PendingErasureModel && ! $standing->confirmedAfter($waiting->asked_ms)) {
+                    return null;
+                }
+
+                if (! $this->erasures->askedAgain($id, $subscriber, $askedMs)) {
                     return null;
                 }
 

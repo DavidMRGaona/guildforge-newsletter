@@ -107,20 +107,26 @@ final readonly class PendingErasures
     }
 
     /**
-     * One done that turned out not to be over: the person came back since.
+     * Asked for again by somebody who came back since: one done opens again, and one still waiting
+     * counts from now on as asked for at that moment, so the new subscription goes too. How long it has
+     * been waiting stays as it was.
      *
-     * @return bool False when it is waiting already, or was forgotten
+     * @return bool False when it was forgotten
      */
-    public function reopen(string $id, #[SensitiveParameter] SubscriberHash $subscriber, int $askedMs): bool
+    public function askedAgain(string $id, #[SensitiveParameter] SubscriberHash $subscriber, int $askedMs): bool
     {
         return DB::transaction(function () use ($id, $subscriber, $askedMs): bool {
-            $erasure = PendingErasureModel::query()->whereNotNull('completed_at')->lockForUpdate()->find($id);
+            $erasure = PendingErasureModel::query()->lockForUpdate()->find($id);
 
             if (! $erasure instanceof PendingErasureModel) {
                 return false;
             }
 
-            $this->open($erasure, $subscriber, $askedMs);
+            if ($erasure->completed_at !== null) {
+                $this->open($erasure, $subscriber, $askedMs);
+            } elseif ($erasure->asked_ms < $askedMs) {
+                $erasure->fill(['asked_ms' => $askedMs])->save();
+            }
 
             return true;
         });
