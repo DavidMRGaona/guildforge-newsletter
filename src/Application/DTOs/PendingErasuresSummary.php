@@ -14,8 +14,8 @@ final readonly class PendingErasuresSummary
 {
     public function __construct(
         public int $waiting,
-        /** Of those, the ones already tried without success */
-        public int $failed,
+        /** Of those, the ones that will not be sorted out by themselves */
+        public int $overdue,
         public ?DateTimeInterface $since,
         public ?ConnectionFailure $lastFailure,
     ) {}

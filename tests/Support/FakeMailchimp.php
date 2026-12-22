@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Newsletter\Tests\Support;
 
+use Closure;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -31,6 +32,15 @@ final class FakeMailchimp
 
     /** Only the deletions are answered with it */
     public ?int $deletionFailure = null;
+
+    /** The failures come with no JSON body, as at very high volumes */
+    public bool $withoutJson = false;
+
+    /** The member goes away just before the deletion arrives */
+    public bool $goneOnDeletion = false;
+
+    /** Runs while a sign-up of the site is on its way, before it lands */
+    public ?Closure $duringSignup = null;
 
     /** @var list<string> `METHOD path` */
     public array $requests = [];
@@ -111,6 +121,12 @@ final class FakeMailchimp
         }
 
         if ($rest === 'actions/delete-permanent' && $request->method() === 'POST') {
+            if ($this->goneOnDeletion) {
+                unset($this->lists[$listId][$hash]);
+
+                return $this->error(404);
+            }
+
             if ($this->deletionFailure !== null) {
                 return $this->error($this->deletionFailure);
             }
@@ -130,7 +146,11 @@ final class FakeMailchimp
             return Http::response(['title' => 'Forgotten Email Not Subscribed', 'detail' => $request['email_address'].' was permanently deleted'], 400);
         }
 
-        $this->subscribe((string) $request['email_address'], ['status' => 'pending'], $listId);
+        if ($this->duringSignup instanceof Closure) {
+            ($this->duringSignup)();
+        }
+
+        $this->subscribe((string) $request['email_address'], ['status' => 'pending', 'timestamp_signup' => now()->toIso8601String()], $listId);
 
         return Http::response(['status' => 'pending']);
     }
@@ -153,6 +173,14 @@ final class FakeMailchimp
 
     private function error(int $status): PromiseInterface
     {
+        if ($this->withoutJson) {
+            return Http::response('<html></html>', $status);
+        }
+
+        if ($status >= 300 && $status < 400) {
+            return Http::response('', $status, ['Location' => 'https://us21.api.mailchimp.com/3.0/lists/'.self::LIST_ID]);
+        }
+
         return Http::response(['title' => 'Problem', 'status' => $status, 'detail' => 'ana.example@example.com'], $status);
     }
 }

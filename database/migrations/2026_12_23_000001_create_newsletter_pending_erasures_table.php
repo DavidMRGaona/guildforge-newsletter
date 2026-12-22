@@ -22,8 +22,11 @@ return new class extends Migration
             // Signed with the application key: tells whether an address has an erasure
             $table->string('fingerprint', 64)->index();
             $table->dateTime('pending_since');
-            // The last time it was asked for: sign-ups asked for before it are dropped
-            $table->dateTime('requested_at');
+            // Milliseconds since the epoch, to tell what was asked for first. The erasure: sign-ups
+            // asked for before it are dropped
+            $table->unsignedBigInteger('asked_ms');
+            // The last sign-up asked for on the site since then, if any
+            $table->unsignedBigInteger('signup_asked_ms')->nullable();
             $table->unsignedInteger('attempts')->default(0);
             $table->dateTime('last_attempt_at')->nullable();
             $table->string('last_failure', 40)->nullable();

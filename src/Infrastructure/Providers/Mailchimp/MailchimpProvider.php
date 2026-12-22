@@ -37,6 +37,9 @@ final readonly class MailchimpProvider implements NewsletterProviderInterface
     /** The most lists Mailchimp returns in one page */
     private const int LIST_PAGE_SIZE = 1000;
 
+    /** Not in its documentation: SubscribeToNewsletterJob also knows the ones deleted lately */
+    private const string DELETED_FOR_GOOD = 'Forgotten Email Not Subscribed';
+
     /** Statuses a member can be put back to pending from */
     private const array REACTIVABLE = ['unsubscribed', 'archived', 'transactional'];
 
@@ -83,6 +86,14 @@ final readonly class MailchimpProvider implements NewsletterProviderInterface
         }
 
         $response = $this->client->send('subscribe', $hash, fn (PendingRequest $request): Response => $request->put($this->memberPath($listId, $hash), $body));
+
+        if ($response->status() === 400 && $this->client->title($response) === self::DELETED_FOR_GOOD) {
+            Log::info('Newsletter: an address deleted for good asked to join again; Mailchimp only takes it back through its own form', [
+                'subscriber' => SubscriberFingerprint::forLog($hash),
+            ]);
+
+            return SubscribeOutcome::DeletedForGood;
+        }
 
         if ($response->status() === 400) {
             Log::warning('Newsletter: Mailchimp refused the address', [

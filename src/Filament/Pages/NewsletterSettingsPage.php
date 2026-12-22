@@ -86,6 +86,14 @@ final class NewsletterSettingsPage extends Page implements HasForms
     #[Locked]
     public bool $hasStoredKey = false;
 
+    /**
+     * The erasures the open dialog counts. Locked: the browser cannot add another one to them.
+     *
+     * @var list<string>
+     */
+    #[Locked]
+    public array $erasuresToGiveUp = [];
+
     public static function getNavigationLabel(): string
     {
         return __('newsletter::messages.settings.navigation');
@@ -271,9 +279,16 @@ final class NewsletterSettingsPage extends Page implements HasForms
             ->icon('heroicon-o-check-circle')
             ->color('danger')
             ->outlined()
-            ->visible(fn (): bool => $this->erasures()->failed > 0)
+            ->visible(fn (): bool => $this->erasures()->overdue > 0)
             ->requiresConfirmation()
-            ->modalHeading(__('newsletter::messages.erasures.panel.give_up_heading'))
+            // The ones there are when it opens: the dialog counts them and only they are given up
+            ->mountUsing(function (Schema $schema): void {
+                /** @var list<string> $ids */
+                $ids = app(PendingErasures::class)->overdue()->pluck('id')->all();
+                $this->erasuresToGiveUp = $ids;
+                $schema->fill();
+            })
+            ->modalHeading(fn (): string => trans_choice('newsletter::messages.erasures.panel.give_up_heading', count($this->erasuresToGiveUp), ['count' => count($this->erasuresToGiveUp)]))
             ->modalDescription(__('newsletter::messages.erasures.panel.give_up_description'))
             ->modalSubmitActionLabel(__('newsletter::messages.erasures.panel.give_up'))
             ->schema([
@@ -285,17 +300,19 @@ final class NewsletterSettingsPage extends Page implements HasForms
             ->action(function (): void {
                 abort_unless(self::canAccess(), 403);
 
-                $count = app(PendingErasures::class)->giveUpOnFailed();
+                $reasons = app(PendingErasures::class)->giveUpOn($this->erasuresToGiveUp);
+                $this->erasuresToGiveUp = [];
 
-                if ($count > 0) {
-                    Log::info('Newsletter: subscribers still to be deleted were counted as deleted from the panel', [
+                if ($reasons !== []) {
+                    // Id => reason: never whose they were, which nothing here knows
+                    Log::warning('Newsletter: subscribers still to be deleted were counted as deleted from the panel', [
                         'actor_id' => (string) auth()->id(),
-                        'count' => $count,
+                        'erasures' => $reasons,
                     ]);
                 }
 
                 Notification::make()
-                    ->title(trans_choice('newsletter::messages.erasures.panel.gave_up', $count, ['count' => $count]))
+                    ->title(trans_choice('newsletter::messages.erasures.panel.gave_up', count($reasons), ['count' => count($reasons)]))
                     ->success()
                     ->send();
             });

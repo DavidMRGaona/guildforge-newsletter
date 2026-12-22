@@ -49,6 +49,10 @@ return [
         'confirmed_at' => 'Alta confirmada',
         'changed_at' => 'Último cambio',
         'language' => 'Idioma',
+        'email_type' => 'Formato de los correos',
+        'added_at' => 'Añadida a la lista',
+        'phone_changed_at' => 'Último cambio en los SMS',
+        'one_to_one' => 'Acepta mensajes personales',
         'email_client' => 'Programa de correo',
         'source' => 'Origen del alta',
         'phone' => 'Teléfono',
@@ -84,6 +88,12 @@ return [
         'other' => 'Otro estado: :value',
     ],
 
+    'email_types' => [
+        'html' => 'Con formato',
+        'text' => 'Solo texto',
+        'other' => ':value',
+    ],
+
     'bounces' => [
         'hard' => 'Definitiva',
         'soft' => 'Temporal',
@@ -110,6 +120,11 @@ return [
         'survey_response' => 'Respuesta a una encuesta',
         'postcard_sent' => 'Postal enviada',
         'sms_bulk_sent' => 'SMS enviado',
+        'whatsapp_bulk_sent' => 'WhatsApp enviado',
+        'whatsapp_delivered' => 'WhatsApp entregado',
+        'inbox_thread' => 'Conversación',
+        'qbo_payment_link' => 'Enlace de pago',
+        'video_call_transcripts' => 'Transcripción de una videollamada',
         'other' => 'Otra actividad: :value',
     ],
 

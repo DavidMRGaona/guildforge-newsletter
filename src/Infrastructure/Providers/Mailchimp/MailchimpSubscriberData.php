@@ -10,8 +10,10 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Carbon;
 use Modules\Newsletter\Application\DTOs\SubscriberRecord;
+use Modules\Newsletter\Application\DTOs\SubscriberStanding;
 use Modules\Newsletter\Application\Services\SubscriberDataInterface;
 use Modules\Newsletter\Domain\Enums\ConnectionFailure;
+use Modules\Newsletter\Domain\Enums\ErasureOutcome;
 use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
 use SensitiveParameter;
 
@@ -42,6 +44,7 @@ final readonly class MailchimpSubscriberData implements SubscriberDataInterface
         'ip_opt' => 'confirmation_ip',
         'language' => 'language',
         'email_client' => 'email_client',
+        'email_type' => 'email_type',
         'source' => 'source',
         'sms_phone_number' => 'phone',
         'sms_subscription_status' => 'phone_status',
@@ -51,6 +54,8 @@ final readonly class MailchimpSubscriberData implements SubscriberDataInterface
     ];
 
     private const array INSTANTS = [
+        'date_added' => 'added_at',
+        'sms_subscription_last_updated' => 'phone_changed_at',
         'timestamp_signup' => 'signup_at',
         'timestamp_opt' => 'confirmed_at',
         'last_changed' => 'changed_at',
@@ -107,15 +112,25 @@ final readonly class MailchimpSubscriberData implements SubscriberDataInterface
         );
     }
 
-    public function erase(string $listId, #[SensitiveParameter] SubscriberHash $subscriber): void
+    public function standing(string $listId, #[SensitiveParameter] SubscriberHash $subscriber): ?SubscriberStanding
+    {
+        return $this->standingFor('find subscriber', $listId, $subscriber);
+    }
+
+    public function erase(string $listId, #[SensitiveParameter] SubscriberHash $subscriber, int $askedMs): ErasureOutcome
     {
         $operation = 'erase subscriber';
-        $path = $this->memberPath($listId, $subscriber);
+        $standing = $this->standingFor($operation, $listId, $subscriber);
 
-        if ($this->member($operation, $listId, $subscriber) === null) {
-            return;
+        if (! $standing instanceof SubscriberStanding) {
+            return ErasureOutcome::Deleted;
         }
 
+        if ($standing->signedUpAfter($askedMs)) {
+            return ErasureOutcome::SignedUpAgain;
+        }
+
+        $path = $this->memberPath($listId, $subscriber);
         $response = $this->client->send(
             $operation,
             $subscriber,
@@ -126,10 +141,32 @@ final readonly class MailchimpSubscriberData implements SubscriberDataInterface
             // Erased by somebody else in between, unless it is the list that is gone
             $this->assertListExists($operation, $listId, $subscriber);
 
-            return;
+            return ErasureOutcome::Deleted;
         }
 
         $this->client->assertSuccessful($response, $operation, $subscriber);
+
+        // The one answer Mailchimp documents for it: any other 2xx (a proxy, a job accepted for
+        // later) proves nothing
+        if ($response->status() !== 204) {
+            throw $this->client->failure(ConnectionFailure::RequestFailed, $operation, $subscriber, $response->status());
+        }
+
+        return ErasureOutcome::Deleted;
+    }
+
+    private function standingFor(string $operation, string $listId, SubscriberHash $subscriber): ?SubscriberStanding
+    {
+        $member = $this->member($operation, $listId, $subscriber);
+
+        if ($member === null) {
+            return null;
+        }
+
+        // Asked for, or confirmed: the later of the two
+        $dates = array_filter([$this->instant($member['timestamp_signup'] ?? null), $this->instant($member['timestamp_opt'] ?? null)]);
+
+        return new SubscriberStanding($this->text($member['status'] ?? null) ?? '', $dates === [] ? null : max($dates));
     }
 
     /**
@@ -205,6 +242,10 @@ final readonly class MailchimpSubscriberData implements SubscriberDataInterface
 
         if (($member['vip'] ?? false) === true) {
             $facts['vip'] = true;
+        }
+
+        if (is_bool($member['consents_to_one_to_one_messaging'] ?? null)) {
+            $facts['one_to_one'] = $member['consents_to_one_to_one_messaging'];
         }
 
         $orders = data_get($member, 'stats.ecommerce_data.number_of_orders');

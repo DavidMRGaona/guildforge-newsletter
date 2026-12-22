@@ -74,7 +74,7 @@ Siempre se usa el correo de tu cuenta, nunca otro.
 Mailchimp anota además desde qué IP te apuntaste, tu ubicación aproximada y qué correos abres. Todo eso sale en la copia de tus datos.
 
 - **Si te das de baja del boletín**, Mailchimp guarda tu dirección marcada como baja para no volver a escribirte.
-- **Si se borran los datos de tu cuenta**, tu dirección se borra también de la lista. Para volver a apuntarte tendrás que usar el formulario de Mailchimp.
+- **Si te das de baja de la web**, tu dirección se borra también de la lista cuando termina el plazo para arrepentirte. Hasta entonces el boletín sigue llegando, salvo que te des de baja también de él. Para volver a apuntarte tendrás que usar el formulario de Mailchimp.
 
 Solo se mira la dirección verificada de tu cuenta. Si te apuntaste con otra, date de baja con el enlace que lleva cada boletín o escribe a la asociación para que la borre.
 

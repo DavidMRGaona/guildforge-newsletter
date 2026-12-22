@@ -53,6 +53,8 @@ final readonly class MailchimpClient
                     ->withBasicAuth(self::AUTH_USER, $this->apiKey->value())
                     ->acceptJson()
                     ->asJson()
+                    // Mailchimp never redirects: whatever is on the other side did not do what was asked
+                    ->withoutRedirecting()
                     ->connectTimeout(min(self::CONNECT_TIMEOUT_SECONDS, $timeoutSeconds))
                     ->timeout($timeoutSeconds),
             );

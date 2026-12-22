@@ -49,6 +49,10 @@ return [
         'confirmed_at' => 'Sign-up confirmed',
         'changed_at' => 'Last change',
         'language' => 'Language',
+        'email_type' => 'Format of the mails',
+        'added_at' => 'Added to the list',
+        'phone_changed_at' => 'Last change of the SMS',
+        'one_to_one' => 'Accepts personal messages',
         'email_client' => 'Mail program',
         'source' => 'Where the sign-up came from',
         'phone' => 'Phone',
@@ -84,6 +88,12 @@ return [
         'other' => 'Another status: :value',
     ],
 
+    'email_types' => [
+        'html' => 'Formatted',
+        'text' => 'Text only',
+        'other' => ':value',
+    ],
+
     'bounces' => [
         'hard' => 'Permanent',
         'soft' => 'Temporary',
@@ -110,6 +120,11 @@ return [
         'survey_response' => 'Answer to a survey',
         'postcard_sent' => 'Postcard sent',
         'sms_bulk_sent' => 'SMS sent',
+        'whatsapp_bulk_sent' => 'WhatsApp sent',
+        'whatsapp_delivered' => 'WhatsApp delivered',
+        'inbox_thread' => 'Conversation',
+        'qbo_payment_link' => 'Payment link',
+        'video_call_transcripts' => 'Transcript of a video call',
         'other' => 'Another activity: :value',
     ],
 

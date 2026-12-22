@@ -17,6 +17,7 @@ use Illuminate\Foundation\Console\QueuedCommand;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
@@ -426,37 +427,58 @@ final class NewsletterSettingsPageTest extends ModuleTestCase
         Queue::assertPushed(QueuedCommand::class);
     }
 
-    public function test_counting_them_as_deleted_needs_the_box_and_leaves_the_ones_not_tried(): void
+    public function test_counting_them_as_deleted_needs_the_box_and_says_how_many(): void
     {
+        $log = Log::spy();
         $this->storeConfigured();
-        $tried = $this->waiting('ana@example.com', ConnectionFailure::ListNotFound);
-        $untried = $this->waiting('blas@example.com');
+        $ana = $this->waiting('ana@example.com', ConnectionFailure::ListNotFound);
+        $passing = $this->waiting('blas@example.com', ConnectionFailure::Unreachable);
         $this->actingAsPanelAdmin();
         $action = TestAction::make('giveUpErasures')->schemaComponent();
 
-        Livewire::test(NewsletterSettingsPage::class)
-            ->callAction($action, ['confirmation' => false])
+        $page = Livewire::test(NewsletterSettingsPage::class)
+            ->mountAction($action);
+        $instance = $page->instance();
+        $this->assertInstanceOf(NewsletterSettingsPage::class, $instance);
+        $this->assertSame('Dar por borrada a 1 persona', $instance->getMountedAction()?->getModalHeading());
+        $page->fillForm(['confirmation' => false])
+            ->callMountedAction()
             ->assertHasFormErrors(['confirmation']);
-        $this->assertNull(PendingErasureModel::query()->findOrFail($tried)->completed_at);
+        $this->assertNull(PendingErasureModel::query()->findOrFail($ana)->completed_at);
 
-        Livewire::test(NewsletterSettingsPage::class)
-            ->callAction($action, ['confirmation' => true])
-            ->assertHasNoFormErrors();
+        // One more needs somebody once the dialog is open: it was not among the ones counted
+        $late = $this->waiting('carla@example.com', ConnectionFailure::ListNotFound);
+        $page->fillForm(['confirmation' => true])->callMountedAction()->assertHasNoFormErrors();
 
-        $this->assertNotNull(PendingErasureModel::query()->findOrFail($tried)->completed_at);
-        $this->assertNull(PendingErasureModel::query()->findOrFail($tried)->subscriber_hash);
-        $this->assertNull(PendingErasureModel::query()->findOrFail($untried)->completed_at);
+        $this->assertNotNull(PendingErasureModel::query()->findOrFail($ana)->completed_at);
+        $this->assertNull(PendingErasureModel::query()->findOrFail($ana)->subscriber_hash);
+        $this->assertNull(PendingErasureModel::query()->findOrFail($passing)->completed_at);
+        $this->assertNull(PendingErasureModel::query()->findOrFail($late)->completed_at);
+        $log->shouldHaveReceived('warning')->withArgs(static fn (string $message, array $context = []): bool => ($context['erasures'] ?? null) === [$ana => 'list_not_found']
+            && ($context['actor_id'] ?? '') !== '')->once();
     }
 
-    public function test_they_cannot_be_counted_as_deleted_when_none_failed(): void
+    public function test_which_ones_cannot_be_chosen_from_the_browser(): void
     {
         $this->storeConfigured();
-        $this->waiting('ana@example.com');
+        $this->actingAsPanelAdmin();
+
+        $this->expectException(CannotUpdateLockedPropertyException::class);
+        Livewire::test(NewsletterSettingsPage::class)->set('erasuresToGiveUp', ['another']);
+    }
+
+    public function test_a_failure_that_may_pass_offers_only_to_try_again_until_a_day_goes_by(): void
+    {
+        $this->storeConfigured();
+        $this->waiting('ana@example.com', ConnectionFailure::Unreachable);
         $this->actingAsPanelAdmin();
 
         Livewire::test(NewsletterSettingsPage::class)
             ->assertSee('Reintentar ahora')
             ->assertDontSee('Dar por borradas');
+
+        $this->travel(25)->hours();
+        Livewire::test(NewsletterSettingsPage::class)->assertSee('Dar por borradas');
     }
 
     public function test_choosing_another_list_says_who_is_left_out(): void
@@ -490,7 +512,7 @@ final class NewsletterSettingsPageTest extends ModuleTestCase
 
     private function waiting(string $email, ?ConnectionFailure $failure = null): string
     {
-        $id = $this->app->make(PendingErasures::class)->register(self::LIST, SubscriberHash::fromEmail($email));
+        $id = $this->app->make(PendingErasures::class)->register(self::LIST, SubscriberHash::fromEmail($email))->id;
 
         if ($failure instanceof ConnectionFailure) {
             PendingErasureModel::query()->whereKey($id)->update(['last_failure' => $failure, 'attempts' => 1, 'last_attempt_at' => now()]);

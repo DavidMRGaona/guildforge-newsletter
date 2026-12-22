@@ -137,7 +137,7 @@ Guardar comprueba siempre la conexión y guarda la fecha y el resultado de la ú
 | `subscribed` o `pending` | Nada |
 | `cleaned` (rebotado) | Nada: la API no permite reactivarlo; se registra solo la huella |
 
-Si Mailchimp rechaza el email (`400`, por ejemplo uno borrado para siempre), el resultado es `Rejected` y se registra la huella con el título del error. Los demás errores llegan como `NewsletterProviderException` con un `ConnectionFailure` (`unreachable`, `invalid_api_key`, `list_not_found`, `request_failed`, `not_configured`, `unreadable_record`, `impersonation`). `checkConnection()` nunca lanza: devuelve el fallo en el resultado, y cualquier error inesperado cuenta como `request_failed` (en el log va solo su clase).
+Si Mailchimp rechaza el email (`400`) porque se borró para siempre, el resultado es `DeletedForGood`. Con cualquier otro `400` es `Rejected` y se registra la huella con el título del error. Los demás errores llegan como `NewsletterProviderException` con un `ConnectionFailure` (`unreachable`, `invalid_api_key`, `list_not_found`, `request_failed`, `not_configured`, `unreadable_record`, `impersonation`). `checkConnection()` nunca lanza: devuelve el fallo en el resultado, y cualquier error inesperado cuenta como `request_failed` (en el log va solo su clase).
 
 `status()` devuelve `subscribed`, `pending`, `unsubscribed` (también `archived`, que se puede reactivar), `not_found` (también `transactional`) o `blocked` para un email rebotado (`cleaned`), al que no se le debe ofrecer suscribirse porque la API no lo deja volver.
 
@@ -151,7 +151,7 @@ Los suscriptores están en Mailchimp, y mandarlos allí cuenta como guardarlos: 
 
 ### La copia
 
-`SubscriberDataInterface::record()` lee la ficha entera: estado, campos de la lista con su nombre, etiquetas, grupos, permisos, notas de la asociación, IP y fechas del alta, ubicación aproximada, aperturas, clics y el resto de la actividad (5000 anotaciones como mucho, y si hay más se dice). Nunca quién de la asociación escribió una nota ni lo que se le contestó.
+`SubscriberDataInterface::record()` lee lo que Mailchimp guarda de la persona en esa lista: estado, campos de la lista con su nombre, etiquetas, grupos, permisos, notas de la asociación, IP y fechas del alta, ubicación aproximada, formato e idioma, suscripción por SMS, aperturas, clics y el resto de la actividad (5000 anotaciones como mucho, y si hay más se dice). Quedan fuera los identificadores internos de Mailchimp, quién de la asociación escribió una nota y lo que se le contestó.
 
 Son varias peticiones seguidas, con 5 segundos cada una y 30 en total. Si Mailchimp no responde, la copia falla entera: nunca dice que no hay suscripción sin saberlo.
 
@@ -162,9 +162,9 @@ Son varias peticiones seguidas, con 5 segundos cada una y 30 en total. Si Mailch
 1. En la transacción, `PendingErasures::register()` anota el borrado en `newsletter_pending_erasures`.
 2. Tras el commit, `FinishPendingErasureJob` lo pide a Mailchimp. Lo que no se consigue lo repite `newsletter:finish-erasures` cada hora, sin rendirse nunca.
 
-Un Mailchimp caído no frena la baja de nadie, y el borrado nunca se da por hecho: `erase()` solo termina bien con el 204 de `delete-permanent`, o con un 404 del suscriptor después de comprobar que la lista existe, porque Mailchimp responde el mismo 404 cuando falta la lista.
+Un Mailchimp caído no frena la baja de nadie, y el borrado nunca se da por hecho. `erase()` solo termina bien con un 204 exacto de `delete-permanent`, o con un 404 del suscriptor después de comprobar que la lista existe, porque Mailchimp responde el mismo 404 cuando falta la lista. Cualquier otro 2xx y las redirecciones, que no se siguen, son fallos.
 
-La tabla no guarda el email, el nombre ni la cuenta: solo el MD5 que pide Mailchimp, cifrado, y una huella firmada para no repetir. El MD5 se vacía al terminar y la fila se borra un día después. Hasta entonces sirve para descartar un alta que estuviera en cola desde antes del borrado (`SubscribeToNewsletterJob`). Un alta pedida después espera a que el borrado termine.
+La tabla no guarda el email, el nombre ni la cuenta: solo el MD5 que pide Mailchimp, cifrado, y una huella firmada para no repetir. El MD5 se vacía al terminar y la fila se borra a los 7 días.
 
 | Situación | Copia | Borrado |
 |---|---|---|
@@ -173,11 +173,28 @@ La tabla no guarda el email, el nombre ni la cuenta: solo el MD5 que pide Mailch
 | Clave caducada, lista inexistente o Mailchimp sin respuesta | Falla | Queda pendiente |
 | Cuenta con el email sin verificar | Nada | No toca Mailchimp |
 
-**Avisos y panel.** A quien configura el boletín se le avisa (categoría obligatoria `newsletter.erasures-waiting`) al momento si la clave o la lista no valen, a las 24 horas si Mailchimp no responde y, después, cada semana mientras quede alguien. Los ajustes dicen cuántas personas quedan y por qué, con **Reintentar ahora** y **Dar por borradas**. Ese último solo alcanza a las que ya han fallado y pide confirmarlo con una casilla. Con el módulo desactivado los pendientes esperan. Desinstalarlo borrando sus datos los pierde.
+**Una clave caducada hace fallar la copia de todos** hasta arreglarla o desactivar el módulo. Es la regla general del contrato: nunca una copia incompleta.
 
-**Volver a suscribirse.** Mailchimp no deja volver por la API a una dirección borrada para siempre: solo desde su propio formulario. La web no puede decírselo a nadie sin revelar que se borró, así que ofrece ese formulario a todo el mundo cuando no llega el correo de confirmación. Su dirección la guarda la comprobación de la conexión (`signup_url`).
+### Altas y borrados de la misma persona
 
-**Límites.** Quien cambió de email puede seguir suscrito con el anterior, que solo se encuentra buscando esa dirección. Lo mismo pasa con quien marcó la casilla del registro y nunca verificó su email.
+El orden se decide en milisegundos con lo que guarda la fila: cuándo se pidió el borrado (`asked_ms`) y cuándo se pidió después un alta en la web (`signup_asked_ms`, solo si esa persona tiene un borrado). Un alta y un borrado de la misma dirección nunca van a la vez, ni dos borrados (`SubscriberLock`).
+
+| Qué pasa | Qué se hace |
+|---|---|
+| Un alta que estaba en cola cuando se pidió el borrado | Se descarta |
+| Un alta que lleva en cola más de 7 días | Se descarta: ya no se puede saber si hubo un borrado después |
+| Un alta pedida en la web con el borrado pendiente en la misma lista | Primero termina el borrado |
+| Alguien se apunta con el formulario de Mailchimp mientras su borrado está atascado | Manda el consentimiento nuevo: el borrado se da por superado y la suscripción se queda. Se compara la fecha del alta o de su confirmación con la del borrado, con 2 minutos de margen |
+| Se pide otra vez un borrado pendiente | No cambia nada, salvo que conste un alta posterior en la web |
+| Se pide otra vez un borrado ya hecho | Si consta un alta posterior en la web, se reabre. Si no, no se escribe nada y `CheckErasedSubscriberJob` pregunta a Mailchimp tras el commit: solo se reabre si la persona ha vuelto, o si Mailchimp no responde en ningún intento |
+
+Se acepta que, si `CheckErasedSubscriberJob` se pierde (por ejemplo, al vaciar la cola a mano), nadie pregunte: a esa persona ya se la borró una vez y nada en la web sabe que volvió.
+
+**Avisos y panel.** A quien configura el boletín se le avisa (categoría obligatoria `newsletter.erasures-waiting`) al momento si la clave o la lista no valen, a las 24 horas si Mailchimp no responde y, después, cada semana mientras quede alguien. Los ajustes dicen cuántas personas quedan y por qué, con **Reintentar ahora** y **Dar por borradas**. Este último aparece solo cuando ya toca avisar, dice a cuántas alcanza, actúa solo sobre las que había al abrir el diálogo y pide confirmarlo con una casilla. En el registro quedan sus ids, el motivo de cada una y quién lo hizo. Con el módulo desactivado los pendientes esperan. Desinstalarlo borrando sus datos los pierde.
+
+**Volver a suscribirse.** Mailchimp no deja volver por la API a una dirección borrada para siempre: solo desde su propio formulario. La web no puede decírselo a nadie sin revelar que se borró, así que ofrece ese formulario a todo el que pide el alta. Su dirección la guarda la comprobación de la conexión (`signup_url`). Ese rechazo no cuenta como un fallo de Mailchimp.
+
+**Límites.** Quien cambió de email puede seguir suscrito con el anterior, que solo se encuentra buscando esa dirección. Lo mismo pasa con quien marcó la casilla del registro y nunca verificó su email. Mientras dura el plazo para arrepentirse de una baja, el boletín sigue llegando: la baja borra los datos cuando termina ese plazo.
 
 ## Formulario de suscripción
 

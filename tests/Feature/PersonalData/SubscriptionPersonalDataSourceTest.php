@@ -15,6 +15,7 @@ use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Queue;
 use Modules\Newsletter\Console\Commands\FinishErasuresCommand;
 use Modules\Newsletter\Domain\Exceptions\NewsletterProviderException;
@@ -122,6 +123,19 @@ final class SubscriptionPersonalDataSourceTest extends PersonalDataSourceTestCas
         $this->assertSame('Julio', $export->records[4]->fields['Correo']);
         // A key of ours never reaches the reader
         $this->assertStringNotContainsString('personal_data.', (string) json_encode($export->records));
+    }
+
+    public function test_every_activity_mailchimp_documents_has_a_name(): void
+    {
+        $types = ['bounce', 'click', 'conversation', 'ecommerce_signup', 'event', 'web_engagement', 'generic_signup', 'landing_page_signup',
+            'marketing_permission', 'open', 'order', 'postcard_sent', 'sent', 'signup', 'squatter_signup', 'unsub', 'website_signup',
+            'survey_response', 'sms_bulk_sent', 'inbox_thread', 'qbo_payment_link', 'video_call_transcripts', 'whatsapp_bulk_sent', 'whatsapp_delivered'];
+
+        foreach (['es', 'en'] as $locale) {
+            foreach ($types as $type) {
+                $this->assertTrue(Lang::hasForLocale("newsletter::personal_data.activities.{$type}", $locale), "{$type} ({$locale})");
+            }
+        }
     }
 
     public function test_an_account_with_no_verified_address_has_no_subscription_here(): void

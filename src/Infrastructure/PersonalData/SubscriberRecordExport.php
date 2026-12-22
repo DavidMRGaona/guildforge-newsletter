@@ -72,6 +72,7 @@ final readonly class SubscriberRecordExport
             is_bool($value) => $this->text($value ? 'values.yes' : 'values.no'),
             $name === 'open_rate', $name === 'click_rate' => round((float) $value * 100, 1).' %',
             $name === 'phone_status' => $this->named('phone_statuses', (string) $value),
+            $name === 'email_type' => $this->named('email_types', (string) $value),
             $name === 'language' => (string) (Locale::getDisplayLanguage((string) $value, app()->getLocale()) ?: $value),
             $name === 'country' => (string) (Locale::getDisplayRegion('-'.$value, app()->getLocale()) ?: $value),
             default => (string) $value,

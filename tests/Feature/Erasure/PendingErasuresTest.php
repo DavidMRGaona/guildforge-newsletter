@@ -5,17 +5,27 @@ declare(strict_types=1);
 namespace Modules\Newsletter\Tests\Feature\Erasure;
 
 use App\Application\Impersonation\Services\ImpersonationContextInterface;
+use App\Domain\PersonalData\ValueObjects\PersonalDataSubject;
 use App\Infrastructure\Persistence\Eloquent\Models\PermissionModel;
 use App\Infrastructure\Persistence\Eloquent\Models\RoleModel;
 use App\Infrastructure\Persistence\Eloquent\Models\UserModel;
 use DateTimeImmutable;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Http\Client\Factory;
+use Illuminate\Queue\Jobs\FakeJob;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
 use Modules\Newsletter\Application\Services\NewsletterProviderInterface;
 use Modules\Newsletter\Application\Services\SubscribeFailureCounterInterface;
+use Modules\Newsletter\Application\Services\SubscriptionRequesterInterface;
 use Modules\Newsletter\Console\Commands\FinishErasuresCommand;
 use Modules\Newsletter\Domain\Enums\ConnectionFailure;
 use Modules\Newsletter\Domain\Exceptions\NewsletterProviderException;
@@ -23,9 +33,12 @@ use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
 use Modules\Newsletter\Infrastructure\Erasure\PendingErasureNotices;
 use Modules\Newsletter\Infrastructure\Erasure\PendingErasureProcessor;
 use Modules\Newsletter\Infrastructure\Erasure\PendingErasures;
+use Modules\Newsletter\Infrastructure\Jobs\CheckErasedSubscriberJob;
 use Modules\Newsletter\Infrastructure\Jobs\FinishPendingErasureJob;
 use Modules\Newsletter\Infrastructure\Jobs\SubscribeToNewsletterJob;
 use Modules\Newsletter\Infrastructure\Persistence\Eloquent\Models\PendingErasureModel;
+use Modules\Newsletter\Infrastructure\PersonalData\SubscriptionPersonalDataSource;
+use Modules\Newsletter\Infrastructure\Support\SubscriberLock;
 use Modules\Newsletter\Notifications\ErasuresWaitingNotification;
 use Modules\Newsletter\Tests\Support\ConfiguresNewsletter;
 use Modules\Newsletter\Tests\Support\FakeMailchimp;
@@ -69,16 +82,66 @@ final class PendingErasuresTest extends ModuleTestCase
         $this->assertTrue($events->first()->withoutOverlapping);
     }
 
-    public function test_one_asked_for_twice_is_one(): void
+    public function test_one_asked_for_twice_changes_nothing(): void
     {
         $first = $this->register(self::ANA);
-        $this->travel(1)->hours();
-        $second = $this->register(' ANA@example.com ');
+        $before = $this->stored();
 
-        $this->assertSame($first, $second);
-        $this->assertDatabaseCount('newsletter_pending_erasures', 1);
-        $this->assertSame('10:00', $this->row($first)->pending_since->format('H:i'));
-        $this->assertSame('11:00', $this->row($first)->requested_at->format('H:i'));
+        $this->travel(1)->hours();
+        $this->assertSame($first, $this->register(' ANA@example.com '));
+
+        $this->assertSame($before, $this->stored());
+    }
+
+    public function test_one_done_asked_for_again_changes_nothing(): void
+    {
+        $id = $this->register(self::ANA);
+        $this->processor()->finish($id);
+        $before = $this->stored();
+
+        $this->travel(1)->days();
+        $this->eraseAsTheCoreDoes(self::ANA);
+
+        $this->assertSame($before, $this->stored());
+    }
+
+    public function test_nothing_is_written_in_the_transaction_for_one_already_done(): void
+    {
+        Queue::fake([CheckErasedSubscriberJob::class]);
+        $this->processor()->finish($this->register(self::ANA));
+        $before = $this->stored();
+        $this->mailchimp->subscribe(self::ANA);
+        $this->travel(2)->hours();
+
+        $this->eraseAsTheCoreDoes(self::ANA);
+
+        $this->assertSame($before, $this->stored());
+        $this->assertContains(ShouldBeEncrypted::class, class_implements(CheckErasedSubscriberJob::class));
+        Queue::assertPushed(CheckErasedSubscriberJob::class, static fn (CheckErasedSubscriberJob $job): bool => ! str_contains(serialize($job), 'ana@'));
+    }
+
+    public function test_a_sign_up_on_the_site_since_then_is_erased_too(): void
+    {
+        // Still waiting: the sign-up in the queue is dropped
+        $id = $this->register(self::ANA);
+        $this->travel(1)->hours();
+        $job = $this->askToJoin(self::ANA);
+        $this->travel(1)->hours();
+        $this->register(self::ANA);
+        $this->subscribe($job);
+        $this->assertNull($this->row($id)->completed_at);
+        $this->assertSame([], $this->mailchimp->requests);
+
+        // Done: opened again in the transaction
+        $this->processor()->finish($id);
+        $this->travel(1)->hours();
+        $job = $this->askToJoin(self::ANA);
+        $this->travel(1)->hours();
+        $this->assertSame($id, $this->register(self::ANA));
+        $this->assertNull($this->row($id)->completed_at);
+        $this->assertNotNull($this->row($id)->subscriber_hash);
+        $this->subscribe($job);
+        $this->assertFalse($this->mailchimp->has(self::ANA));
     }
 
     public function test_somebody_who_came_back_can_be_erased_again(): void
@@ -89,11 +152,68 @@ final class PendingErasuresTest extends ModuleTestCase
 
         // Through Mailchimp's own form
         $this->travel(2)->hours();
+        $this->mailchimp->subscribe(self::ANA, ['timestamp_signup' => now()->toIso8601String()]);
+        $this->travel(2)->hours();
+        $this->eraseAsTheCoreDoes(self::ANA);
+
+        $this->assertFalse($this->mailchimp->has(self::ANA));
+        $this->assertNotNull($this->row($id)->completed_at);
+    }
+
+    public function test_while_mailchimp_does_not_say_whether_they_came_back_it_waits_again(): void
+    {
+        $id = $this->register(self::ANA);
+        $this->processor()->finish($id);
         $this->mailchimp->subscribe(self::ANA);
-        $this->assertSame($id, $this->register(self::ANA));
+        $this->mailchimp->failure = 503;
+        $this->travel(1)->hours();
+        $job = new CheckErasedSubscriberJob($id, self::LIST_ID, FakeMailchimp::hash(self::ANA), now()->getTimestampMs());
+
+        $job->withFakeQueueInteractions()->handle($this->processor(), $this->app->make(PendingErasures::class));
+        $job->assertReleased(30);
+        $this->assertNotNull($this->row($id)->completed_at);
+
+        $this->assertInstanceOf(FakeJob::class, $job->job);
+        $job->job->attempts = 4;
+        $job->handle($this->processor(), $this->app->make(PendingErasures::class));
+        $this->assertNull($this->row($id)->completed_at);
+
+        $this->mailchimp->failure = null;
+        Artisan::call('newsletter:finish-erasures');
+        $this->assertFalse($this->mailchimp->has(self::ANA));
+    }
+
+    public function test_one_forgotten_while_it_is_written_down_is_written_again(): void
+    {
+        $this->processor()->finish($this->register(self::ANA));
+        $deleted = false;
+        DB::listen(static function (QueryExecuted $query) use (&$deleted): void {
+            // Right after the insert that found the old row, the cleaning takes it away
+            if (! $deleted && str_contains($query->sql, 'insert') && str_contains($query->sql, 'newsletter_pending_erasures')) {
+                $deleted = true;
+                DB::table('newsletter_pending_erasures')->delete();
+            }
+        });
+
+        $id = $this->register(self::ANA);
+
+        $this->assertTrue($deleted);
+        $this->assertNull($this->row($id)->completed_at);
+    }
+
+    public function test_a_new_subscription_through_their_form_wins_over_a_stuck_erasure(): void
+    {
+        $id = $this->register(self::ANA);
+        $this->mailchimp->failure = 503;
+        $this->processor()->finish($id);
+
+        $this->travel(3)->hours();
+        $this->mailchimp->failure = null;
+        $this->mailchimp->subscribe(self::ANA, ['timestamp_signup' => now()->toIso8601String()]);
 
         $this->assertNull($this->processor()->finish($id));
-        $this->assertFalse($this->mailchimp->has(self::ANA));
+        $this->assertNotNull($this->row($id)->completed_at);
+        $this->assertTrue($this->mailchimp->has(self::ANA));
     }
 
     public function test_a_failure_keeps_it_waiting_with_the_reason(): void
@@ -178,16 +298,16 @@ final class PendingErasuresTest extends ModuleTestCase
         $this->assertSame([], $this->mailchimp->requests);
     }
 
-    public function test_one_done_is_forgotten_after_a_day(): void
+    public function test_one_done_is_forgotten_after_a_week(): void
     {
         $id = $this->register(self::ANA);
         $this->processor()->finish($id);
 
-        $this->travel(23)->hours();
+        $this->travel(6)->days();
         Artisan::call('newsletter:finish-erasures');
         $this->assertDatabaseCount('newsletter_pending_erasures', 1);
 
-        $this->travel(2)->hours();
+        $this->travel(2)->days();
         Artisan::call('newsletter:finish-erasures');
         $this->assertDatabaseCount('newsletter_pending_erasures', 0);
     }
@@ -301,6 +421,83 @@ final class PendingErasuresTest extends ModuleTestCase
         $this->assertTrue($this->mailchimp->has(self::ANA));
     }
 
+    public function test_a_queue_stopped_for_days_never_brings_anybody_back(): void
+    {
+        foreach ([2, 9] as $days) {
+            $this->mailchimp->lists[self::LIST_ID] = [];
+            $job = new SubscribeToNewsletterJob(self::ANA);
+            $this->travel(1)->minutes();
+            $this->processor()->finish($this->register(self::ANA));
+
+            $this->travel($days)->days();
+            Artisan::call('newsletter:finish-erasures');
+            $this->subscribe($job);
+
+            $this->assertFalse($this->mailchimp->has(self::ANA), "{$days} days");
+        }
+
+        $this->assertDatabaseCount('newsletter_pending_erasures', 0);
+    }
+
+    public function test_an_erasure_on_the_list_before_does_not_hold_a_sign_up_on_this_one(): void
+    {
+        $old = $this->app->make(PendingErasures::class)->register('oldlist1', SubscriberHash::fromEmail(self::ANA))->id;
+        $this->mailchimp->lists[self::LIST_ID] = [];
+        $this->travel(1)->minutes();
+
+        $this->subscribe(new SubscribeToNewsletterJob(self::ANA));
+
+        $this->assertTrue($this->mailchimp->has(self::ANA));
+        $this->assertNull($this->row($old)->completed_at);
+        $this->assertSame(0, $this->row($old)->attempts);
+    }
+
+    public function test_a_sign_up_on_its_way_never_outlives_the_erasure(): void
+    {
+        Sleep::fake(syncWithCarbon: true);
+        $this->mailchimp->lists[self::LIST_ID] = [];
+        $this->mailchimp->duringSignup = function (): void {
+            $this->travel(1)->seconds();
+            $this->eraseAsTheCoreDoes(self::ANA);
+        };
+
+        $this->subscribe(new SubscribeToNewsletterJob(self::ANA));
+
+        // It could not go first: the sign-up had the address
+        $this->assertDatabaseHas('newsletter_pending_erasures', ['completed_at' => null, 'attempts' => 0]);
+        $this->assertTrue($this->mailchimp->has(self::ANA));
+
+        Artisan::call('newsletter:finish-erasures');
+        $this->assertFalse($this->mailchimp->has(self::ANA));
+    }
+
+    public function test_one_address_is_with_one_worker_at_a_time(): void
+    {
+        Sleep::fake(syncWithCarbon: true);
+        $id = $this->register(self::ANA);
+
+        $failure = SubscriberLock::hold($this->row($id)->fingerprint, fn (): ?ConnectionFailure => $this->processor()->finish($id));
+
+        $this->assertSame(ConnectionFailure::RequestFailed, $failure);
+        $this->assertSame(0, $this->row($id)->attempts);
+        $this->assertSame([], $this->mailchimp->requests);
+    }
+
+    public function test_an_address_deleted_for_good_is_not_a_failure_of_the_provider(): void
+    {
+        $this->processor()->finish($this->register(self::ANA));
+        $this->travel(1)->hours();
+
+        $this->subscribe(new SubscribeToNewsletterJob(self::ANA));
+        $this->assertSame(0, $this->app->make(SubscribeFailureCounterInterface::class)->current());
+
+        // Even if Mailchimp gives another reason, while the site remembers it
+        Http::swap(new Factory);
+        Http::fake(['*' => Http::sequence()->push(['status' => 404], 404)->push(['title' => 'Invalid Resource'], 400)]);
+        $this->subscribe(new SubscribeToNewsletterJob(self::ANA));
+        $this->assertSame(0, $this->app->make(SubscribeFailureCounterInterface::class)->current());
+    }
+
     private function subscribe(SubscribeToNewsletterJob $job): void
     {
         $job->withFakeQueueInteractions()->handle(
@@ -311,7 +508,32 @@ final class PendingErasuresTest extends ModuleTestCase
 
     private function register(string $email): string
     {
-        return $this->app->make(PendingErasures::class)->register(self::LIST_ID, SubscriberHash::fromEmail($email));
+        return $this->app->make(PendingErasures::class)->register(self::LIST_ID, SubscriberHash::fromEmail($email))->id;
+    }
+
+    private function eraseAsTheCoreDoes(string $email): void
+    {
+        DB::transaction(fn () => $this->app->make(SubscriptionPersonalDataSource::class)->eraseFor(PersonalDataSubject::forEmail($email)));
+    }
+
+    /** As the forms do; the job is left to run later */
+    private function askToJoin(string $email): SubscribeToNewsletterJob
+    {
+        $bus = Bus::fake([SubscribeToNewsletterJob::class]);
+        $this->app->make(SubscriptionRequesterInterface::class)->request($email, null);
+        $jobs = $bus->dispatched(SubscribeToNewsletterJob::class);
+        $job = $jobs->last();
+        $this->assertInstanceOf(SubscribeToNewsletterJob::class, $job);
+
+        return $job;
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function stored(): array
+    {
+        return DB::table('newsletter_pending_erasures')->get()->map(static fn (object $row): array => (array) $row)->all();
     }
 
     private function row(string $id): PendingErasureModel

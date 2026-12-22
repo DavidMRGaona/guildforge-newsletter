@@ -79,14 +79,24 @@ Casi siempre es que la audiencia tiene campos obligatorios que el formulario no 
 
 Cuando se borran los datos de una persona, la web la borra también de la lista de Mailchimp, para siempre. No tienes que hacer nada. Si se da de baja solo del boletín, Mailchimp conserva su dirección marcada como baja.
 
-- **Solo mira la lista guardada aquí.** Si la persona está en otra audiencia de tu cuenta de Mailchimp, o en la lista que usabas antes, bórrala allí a mano.
+- **Solo mira la lista guardada aquí.** Ni la copia ni el borrado de los datos de una persona llegan a las demás audiencias de tu cuenta de Mailchimp. Si está en alguna, bórrala allí a mano.
 - **Si Mailchimp no responde**, la web lo intenta cada hora hasta conseguirlo. Mientras tanto, los ajustes del boletín dicen cuántas personas quedan y por qué, y te llega un aviso.
-- **Volver a suscribirse.** Mailchimp solo deja volver a una dirección borrada desde su propio formulario. Por eso la web ofrece un enlace a ese formulario a quien no recibe el correo de confirmación.
+- **Volver a suscribirse.** Si alguien se apunta otra vez con el formulario de Mailchimp antes de que se le borre, se respeta su nueva suscripción. Mailchimp solo deja volver a una dirección borrada desde su propio formulario. Por eso la web ofrece un enlace a ese formulario a quien no recibe el correo de confirmación.
+
+### Si cambias de lista
+
+La lista anterior deja de mirarse en cuanto guardas la nueva. Antes de cambiarla:
+
+1. En los ajustes del boletín, comprueba que no quede nadie por borrar.
+2. Guarda la lista nueva.
+3. En Mailchimp, abre la audiencia anterior y borra para siempre a sus contactos, o borra la audiencia entera si ya no la usas. Archivarlos no basta: Mailchimp conserva sus datos.
+
+### Si queda alguien por borrar
 
 Con **Reintentar ahora** la web lo intenta sin esperar a la hora siguiente. Si el motivo es la clave o la lista, arréglalas primero: la clave tiene que ser de la misma cuenta de Mailchimp.
 
 > [!WARNING]
-> **Dar por borradas** hace que la web deje de intentarlo, y no se puede deshacer. Úsalo solo si has comprobado que esas personas ya no están en Mailchimp, por ejemplo porque la cuenta ya no existe.
+> **Dar por borradas** aparece cuando el fallo no se arregla solo: al momento si es la clave o la lista, y al cabo de un día si Mailchimp no responde. Hace que la web deje de intentarlo, y no se puede deshacer. Úsalo solo si has comprobado que esas personas ya no están en Mailchimp, por ejemplo porque la cuenta ya no existe.
 
 Mientras la clave o la lista no funcionen, nadie podrá descargar una copia de sus datos. Si ya no usas Mailchimp, desactiva el módulo, pero antes comprueba que no quede nadie por borrar.
 

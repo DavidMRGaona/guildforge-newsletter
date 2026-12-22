@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Http;
 use Modules\Newsletter\Application\Services\NewsletterProviderFactoryInterface;
 use Modules\Newsletter\Application\Services\SubscriberDataInterface;
 use Modules\Newsletter\Domain\Enums\ConnectionFailure;
+use Modules\Newsletter\Domain\Enums\ErasureOutcome;
 use Modules\Newsletter\Domain\Exceptions\NewsletterProviderException;
 use Modules\Newsletter\Domain\ValueObjects\MailchimpApiKey;
 use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
@@ -25,6 +26,9 @@ use Tests\Support\Modules\ModuleTestCase;
 final class MailchimpSubscriberDataTest extends ModuleTestCase
 {
     private const string EMAIL = 'Ana.Example@Example.com';
+
+    /** 2026-06-15 12:00 UTC */
+    private const int ASKED_MS = 1_781_524_800_000;
 
     protected ?string $moduleName = 'newsletter';
 
@@ -59,6 +63,10 @@ final class MailchimpSubscriberDataTest extends ModuleTestCase
             'location' => ['latitude' => 40.4, 'longitude' => -3.7, 'country_code' => 'ES', 'timezone' => 'Europe/Madrid'],
             'stats' => ['avg_open_rate' => 0.5, 'avg_click_rate' => 0],
             'member_rating' => 4,
+            'date_added' => '2026-04-30T09:00:00+00:00',
+            'email_type' => 'html',
+            'consents_to_one_to_one_messaging' => false,
+            'sms_subscription_last_updated' => '2026-05-02T09:00:00+00:00',
         ]);
         $this->mailchimp->collections = [
             'merge-fields' => [['tag' => 'FNAME', 'name' => 'Nombre'], ['tag' => 'ADDRESS', 'name' => 'Dirección']],
@@ -84,6 +92,10 @@ final class MailchimpSubscriberDataTest extends ModuleTestCase
         $this->assertSame([['text' => 'Correo', 'granted' => true]], $record->permissions);
         $this->assertSame('203.0.113.7', $record->facts['signup_ip']);
         $this->assertArrayNotHasKey('confirmed_at', $record->facts);
+        $this->assertSame('html', $record->facts['email_type']);
+        $this->assertFalse($record->facts['one_to_one']);
+        $this->assertArrayHasKey('added_at', $record->facts);
+        $this->assertArrayHasKey('phone_changed_at', $record->facts);
         $this->assertSame(40.4, $record->facts['latitude']);
         $this->assertSame(0.0, $record->facts['click_rate']);
         $this->assertSame(['Prefiere los sábados'], array_column($record->notes, 'text'));
@@ -134,7 +146,7 @@ final class MailchimpSubscriberDataTest extends ModuleTestCase
     {
         $this->mailchimp->subscribe(self::EMAIL, ['status' => 'unsubscribed']);
 
-        $this->data()->erase(FakeMailchimp::LIST_ID, $this->ana());
+        $this->data()->erase(FakeMailchimp::LIST_ID, $this->ana(), self::ASKED_MS);
 
         $this->assertFalse($this->mailchimp->has(self::EMAIL));
         $this->assertSame([FakeMailchimp::hash(self::EMAIL)], $this->mailchimp->deleted[FakeMailchimp::LIST_ID]);
@@ -144,10 +156,10 @@ final class MailchimpSubscriberDataTest extends ModuleTestCase
 
     public function test_erasing_somebody_who_is_not_there_is_done_only_when_the_list_is(): void
     {
-        $this->data()->erase(FakeMailchimp::LIST_ID, $this->ana());
+        $this->data()->erase(FakeMailchimp::LIST_ID, $this->ana(), self::ASKED_MS);
         $this->assertSame([], $this->mailchimp->deleted);
 
-        $this->assertFailure(ConnectionFailure::ListNotFound, fn () => $this->data()->erase('zz99', $this->ana()));
+        $this->assertFailure(ConnectionFailure::ListNotFound, fn () => $this->data()->erase('zz99', $this->ana(), self::ASKED_MS));
     }
 
     /**
@@ -169,7 +181,7 @@ final class MailchimpSubscriberDataTest extends ModuleTestCase
         $this->mailchimp->failure = $status;
 
         $this->assertFailure($expected, fn () => $this->data()->record(FakeMailchimp::LIST_ID, $this->ana()));
-        $this->assertFailure($expected, fn () => $this->data()->erase(FakeMailchimp::LIST_ID, $this->ana()));
+        $this->assertFailure($expected, fn () => $this->data()->erase(FakeMailchimp::LIST_ID, $this->ana(), self::ASKED_MS));
         $this->assertTrue($this->mailchimp->has(self::EMAIL));
     }
 
@@ -178,7 +190,73 @@ final class MailchimpSubscriberDataTest extends ModuleTestCase
         $this->mailchimp->subscribe(self::EMAIL);
         $this->mailchimp->deletionFailure = 405;
 
-        $this->assertFailure(ConnectionFailure::RequestFailed, fn () => $this->data()->erase(FakeMailchimp::LIST_ID, $this->ana()));
+        $this->assertFailure(ConnectionFailure::RequestFailed, fn () => $this->data()->erase(FakeMailchimp::LIST_ID, $this->ana(), self::ASKED_MS));
+    }
+
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function answersThatProveNothing(): iterable
+    {
+        yield 'any other success' => [200];
+        yield 'accepted for later' => [202];
+        yield 'a redirection' => [302];
+    }
+
+    #[DataProvider('answersThatProveNothing')]
+    public function test_only_a_204_proves_the_deletion(int $status): void
+    {
+        $this->mailchimp->subscribe(self::EMAIL);
+        $this->mailchimp->deletionFailure = $status;
+
+        $this->assertFailure(ConnectionFailure::RequestFailed, fn () => $this->data()->erase(FakeMailchimp::LIST_ID, $this->ana(), self::ASKED_MS));
+
+        // The redirection is not followed either
+        $this->assertCount(2, $this->mailchimp->requests);
+    }
+
+    public function test_a_403_with_no_json_is_a_limit_and_not_the_key(): void
+    {
+        $this->mailchimp->failure = 403;
+        $this->assertFailure(ConnectionFailure::InvalidApiKey, fn () => $this->data()->record(FakeMailchimp::LIST_ID, $this->ana()));
+
+        $this->mailchimp->withoutJson = true;
+        $this->assertFailure(ConnectionFailure::Unreachable, fn () => $this->data()->record(FakeMailchimp::LIST_ID, $this->ana()));
+    }
+
+    public function test_somebody_deleted_in_between_is_deleted(): void
+    {
+        $this->mailchimp->subscribe(self::EMAIL);
+        $this->mailchimp->goneOnDeletion = true;
+
+        $this->assertSame(ErasureOutcome::Deleted, $this->data()->erase(FakeMailchimp::LIST_ID, $this->ana(), self::ASKED_MS));
+        $this->assertSame('GET /3.0/lists/'.FakeMailchimp::LIST_ID, end($this->mailchimp->requests));
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>, ErasureOutcome}>
+     */
+    public static function signUps(): iterable
+    {
+        yield 'before' => [['timestamp_signup' => '2026-06-01T10:00:00+00:00'], ErasureOutcome::Deleted];
+        yield 'on its way when it was asked for' => [['status' => 'pending', 'timestamp_signup' => '2026-06-15T12:00:30+00:00'], ErasureOutcome::Deleted];
+        yield 'later' => [['timestamp_signup' => '2026-06-15T13:00:00+00:00'], ErasureOutcome::SignedUpAgain];
+        yield 'later, not confirmed yet' => [['status' => 'pending', 'timestamp_signup' => '2026-06-15T13:00:00+00:00'], ErasureOutcome::SignedUpAgain];
+        yield 'confirmed later' => [['timestamp_signup' => '2026-06-01T10:00:00+00:00', 'timestamp_opt' => '2026-06-16T10:00:00+00:00'], ErasureOutcome::SignedUpAgain];
+        yield 'later, and left since' => [['status' => 'unsubscribed', 'timestamp_signup' => '2026-06-16T10:00:00+00:00'], ErasureOutcome::Deleted];
+        yield 'no date' => [['timestamp_signup' => ''], ErasureOutcome::Deleted];
+    }
+
+    /**
+     * @param  array<string, string>  $member
+     */
+    #[DataProvider('signUps')]
+    public function test_a_consent_given_after_asking_to_be_erased_stays(array $member, ErasureOutcome $expected): void
+    {
+        $this->mailchimp->subscribe(self::EMAIL, $member);
+
+        $this->assertSame($expected, $this->data()->erase(FakeMailchimp::LIST_ID, $this->ana(), self::ASKED_MS));
+        $this->assertSame($expected === ErasureOutcome::SignedUpAgain, $this->mailchimp->has(self::EMAIL));
     }
 
     public function test_nothing_is_sent_while_impersonating(): void
@@ -186,7 +264,7 @@ final class MailchimpSubscriberDataTest extends ModuleTestCase
         $this->mock(ImpersonationContextInterface::class)->shouldReceive('isActive')->andReturnTrue();
 
         $this->assertFailure(ConnectionFailure::Impersonation, fn () => $this->data()->record(FakeMailchimp::LIST_ID, $this->ana()));
-        $this->assertFailure(ConnectionFailure::Impersonation, fn () => $this->data()->erase(FakeMailchimp::LIST_ID, $this->ana()));
+        $this->assertFailure(ConnectionFailure::Impersonation, fn () => $this->data()->erase(FakeMailchimp::LIST_ID, $this->ana(), self::ASKED_MS));
         $this->assertSame([], $this->mailchimp->requests);
     }
 

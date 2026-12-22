@@ -12,14 +12,15 @@ use Illuminate\Support\Carbon;
 use Modules\Newsletter\Domain\Enums\ConnectionFailure;
 
 /**
- * A subscriber the provider still has to delete for good (or did less than a day ago).
+ * A subscriber the provider still has to delete for good (or did less than a week ago).
  *
  * @property string $id
  * @property string $list_id
  * @property string|null $subscriber_hash
  * @property string $fingerprint
  * @property Carbon $pending_since
- * @property Carbon $requested_at
+ * @property int $asked_ms
+ * @property int|null $signup_asked_ms
  * @property int $attempts
  * @property Carbon|null $last_attempt_at
  * @property ConnectionFailure|null $last_failure
@@ -55,7 +56,8 @@ final class PendingErasureModel extends Model
         return [
             'subscriber_hash' => 'encrypted',
             'pending_since' => 'datetime',
-            'requested_at' => 'datetime',
+            'asked_ms' => 'integer',
+            'signup_asked_ms' => 'integer',
             'attempts' => 'integer',
             'last_attempt_at' => 'datetime',
             'last_failure' => ConnectionFailure::class,

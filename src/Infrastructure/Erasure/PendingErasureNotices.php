@@ -23,21 +23,11 @@ use Throwable;
  */
 final readonly class PendingErasureNotices
 {
-    public const int HOURS_BEFORE_TELLING = 24;
-
     public const int DAYS_BETWEEN_NOTICES = 7;
 
     private const string LOCK = 'newsletter:erasure-notices';
 
     private const string CONFIGURE_PERMISSION = 'newsletter:newsletter.configure';
-
-    /** Failures that will not pass by themselves */
-    private const array NEEDS_SOMEBODY = [
-        ConnectionFailure::InvalidApiKey,
-        ConnectionFailure::ListNotFound,
-        ConnectionFailure::NotConfigured,
-        ConnectionFailure::UnreadableRecord,
-    ];
 
     public function __construct(
         private PendingErasures $erasures,
@@ -67,16 +57,11 @@ final readonly class PendingErasureNotices
     private function tell(): void
     {
         $now = Carbon::now();
-        $due = PendingErasureModel::query()->waiting()->whereNotNull('last_failure')
-            ->where(fn ($query) => $query
-                ->whereIn('last_failure', self::NEEDS_SOMEBODY)
-                ->orWhere('pending_since', '<=', $this->timezone->toStorage($now->copy()->subHours(self::HOURS_BEFORE_TELLING))));
-
         $toldLately = PendingErasureModel::query()->waiting()
             ->where('notified_at', '>', $this->timezone->toStorage($now->copy()->subDays(self::DAYS_BETWEEN_NOTICES)))
             ->exists();
 
-        if ($toldLately || ! $due->exists()) {
+        if ($toldLately || ! $this->erasures->overdue()->exists()) {
             return;
         }
 

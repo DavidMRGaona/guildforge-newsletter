@@ -17,9 +17,11 @@ use Modules\Newsletter\Application\DTOs\NewsletterSettings;
 use Modules\Newsletter\Application\DTOs\SubscriberRecord;
 use Modules\Newsletter\Application\Services\NewsletterProviderFactoryInterface;
 use Modules\Newsletter\Application\Services\NewsletterSettingsRepositoryInterface;
+use Modules\Newsletter\Domain\Enums\ErasureRegistration;
 use Modules\Newsletter\Domain\ValueObjects\MailchimpApiKey;
 use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
 use Modules\Newsletter\Infrastructure\Erasure\PendingErasures;
+use Modules\Newsletter\Infrastructure\Jobs\CheckErasedSubscriberJob;
 use Modules\Newsletter\Infrastructure\Jobs\FinishPendingErasureJob;
 use Modules\Newsletter\Infrastructure\Services\ProfileNewsletterService;
 use SensitiveParameter;
@@ -33,7 +35,8 @@ use Throwable;
  * Handing over asks Mailchimp, and fails when it does not answer: a copy never says there is no
  * subscription without knowing it. Erasing only writes down, in the caller's transaction, that the
  * subscriber has to be deleted; Mailchimp is asked once it commits, and again until it is done
- * (PendingErasureProcessor). So a provider that is down never keeps the rest of the data.
+ * (PendingErasureProcessor). Asked for twice, the second changes nothing stored unless the person
+ * came back in between. So a provider that is down never keeps the rest of the data.
  *
  * A subscription belongs to an address, never to an account: an account with no verified address
  * has none here, since whoever registered with it may not be its owner.
@@ -99,18 +102,25 @@ final readonly class SubscriptionPersonalDataSource implements PersonalDataSourc
             return PersonalDataErasureDTO::erased();
         }
 
-        $erasureId = $this->erasures->register($settings->listId, SubscriberHash::fromEmail($email));
+        $listId = $settings->listId;
+        $subscriber = SubscriberHash::fromEmail($email);
+        $erasure = $this->erasures->register($listId, $subscriber);
         $userId = $subject->userId();
 
-        DB::afterCommit(function () use ($erasureId, $userId, $email): void {
+        DB::afterCommit(function () use ($erasure, $listId, $subscriber, $userId, $email): void {
             $this->forgetRemembered($userId, $email);
 
             try {
-                FinishPendingErasureJob::dispatch($erasureId);
+                match ($erasure->registration) {
+                    ErasureRegistration::Waiting => FinishPendingErasureJob::dispatch($erasure->id),
+                    ErasureRegistration::AlreadyDone => CheckErasedSubscriberJob::dispatch($erasure->id, $listId, $subscriber->value(), $erasure->askedMs),
+                    // Its own job, or the hourly command, is on it
+                    ErasureRegistration::AlreadyWaiting => null,
+                };
             } catch (Throwable $exception) {
-                // The hourly command finds it waiting
-                Log::error('Newsletter: deleting a subscriber could not be queued; it is done on the next run', [
-                    'erasure_id' => $erasureId,
+                // The hourly command finds what waits; for one already done, see CheckErasedSubscriberJob
+                Log::error('Newsletter: deleting a subscriber could not be queued', [
+                    'erasure_id' => $erasure->id,
                     'exception' => $exception::class,
                 ]);
             }

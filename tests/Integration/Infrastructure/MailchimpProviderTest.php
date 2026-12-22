@@ -155,7 +155,7 @@ final class MailchimpProviderTest extends TestCase
                 ->push(['status' => 404], 404)
                 ->push([
                     'status' => 400,
-                    'title' => 'Forgotten Email Not Subscribed',
+                    'title' => 'Invalid Resource',
                     'detail' => self::EMAIL.' was permanently deleted and cannot be re-imported.',
                 ], 400),
         ]);
@@ -164,7 +164,25 @@ final class MailchimpProviderTest extends TestCase
 
         $this->assertSame(SubscribeOutcome::Rejected, $outcome);
         $this->assertLoggedOnlyTheFingerprint();
-        $this->assertStringContainsString('Forgotten Email Not Subscribed', implode("\n", $this->logged));
+        $this->assertStringContainsString('Invalid Resource', implode("\n", $this->logged));
+    }
+
+    public function test_an_address_deleted_for_good_is_told_apart(): void
+    {
+        Http::fake([
+            $this->memberUrl() => Http::sequence()
+                ->push(['status' => 404], 404)
+                ->push([
+                    'status' => 400,
+                    'title' => 'Forgotten Email Not Subscribed',
+                    'detail' => self::EMAIL.' was permanently deleted and cannot be re-imported.',
+                ], 400),
+        ]);
+
+        $outcome = $this->provider()->subscribe(self::EMAIL);
+
+        $this->assertSame(SubscribeOutcome::DeletedForGood, $outcome);
+        $this->assertLoggedOnlyTheFingerprint();
     }
 
     public function test_an_unreachable_server_is_a_typed_error(): void

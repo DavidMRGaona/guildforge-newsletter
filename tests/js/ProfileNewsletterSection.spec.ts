@@ -85,22 +85,26 @@ describe('ProfileNewsletterSection', () => {
         expect(wrapper.get('button').text()).toBe('Suscribirme');
     });
 
-    it('offers the form of Mailchimp to whoever is not subscribed, when there is one', async () => {
+    it('offers the form of Mailchimp only to whoever has asked to join', async () => {
         const signupUrl = 'https://example.us21.list-manage.com/subscribe?u=1&id=2';
         const profile = { endpoint: ENDPOINT, verified: true, verifyUrl: '/v', signupUrl };
+        const link = `[data-testid="newsletter-hosted"] a[href="${signupUrl}"]`;
 
         for (const [status, shown] of [
-            ['unsubscribed', true],
-            ['pending', true],
+            ['unsubscribed', false],
             ['subscribed', false],
+            ['pending', true],
         ] as const) {
             fetchMock.mockResolvedValue(answer(200, { status }));
-            const wrapper = await mountSection(profile);
-
-            expect(
-                wrapper.find(`[data-testid="newsletter-hosted"] a[href="${signupUrl}"]`).exists()
-            ).toBe(shown);
+            expect((await mountSection(profile)).find(link).exists()).toBe(shown);
         }
+
+        // Asked for, and still not on the list: the address may have been deleted for good
+        fetchMock.mockResolvedValue(answer(200, { status: 'unsubscribed' }));
+        const wrapper = await mountSection(profile);
+        await wrapper.get('button').trigger('click');
+        await flushPromises();
+        expect(wrapper.find(link).exists()).toBe(true);
     });
 
     it('explains a bounced address and offers no button', async () => {
