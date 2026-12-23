@@ -12,6 +12,13 @@ return [
         'provider_purpose' => 'To prove the consent and to know whether the mails arrive and are read',
     ],
 
+    'registration_choice' => [
+        'label' => 'Newsletter asked for on registering',
+        'category' => 'That the account ticked the newsletter box on registering, and when',
+        'purpose' => 'To ask for the subscription once the person verifies their email. Deleted then, or after :days days',
+        'asked_at' => 'Box ticked',
+    ],
+
     'values' => [
         'none' => 'Not known',
         'yes' => 'Yes',

@@ -12,6 +12,13 @@ return [
         'provider_purpose' => 'Demostrar el consentimiento y saber si los correos llegan y se leen',
     ],
 
+    'registration_choice' => [
+        'label' => 'Boletín pedido al registrarse',
+        'category' => 'Que la cuenta marcó la casilla del boletín al registrarse, y cuándo',
+        'purpose' => 'Pedir la suscripción cuando la persona verifique su email. Se borra entonces, o a los :days días',
+        'asked_at' => 'Casilla marcada',
+    ],
+
     'values' => [
         'none' => 'No consta',
         'yes' => 'Sí',

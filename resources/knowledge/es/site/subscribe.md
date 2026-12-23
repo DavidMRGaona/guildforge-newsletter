@@ -20,7 +20,7 @@ Puedes hacerlo desde varios sitios, y es lo mismo en todos:
 - el formulario del **pie de la página**, de una ventana emergente o de la página de enlaces, si {{site_name}} lo ha puesto.
 - la página **Boletín**.
 - la sección **Boletín** de **Ajustes de la cuenta**.
-- la casilla **Quiero recibir el boletín** al crear tu cuenta.
+- la casilla **Quiero recibir el boletín** al crear tu cuenta. En este caso, la suscripción se pide cuando verificas tu correo.
 
 Desde el formulario:
 
@@ -37,6 +37,8 @@ Te aparece el mensaje "Revisa tu correo". Si tienes la sesión iniciada, el corr
 Todavía no estás suscrito: te llega un correo con un enlace para confirmar. Ábrelo y listo. Hasta que lo abras no recibirás el boletín.
 
 La confirmación evita que alguien apunte tu dirección sin que lo sepas.
+
+Si marcaste la casilla al crear tu cuenta, son dos correos: primero el de {{site_name}} para verificar tu dirección y, cuando lo haces, el de Mailchimp para confirmar el boletín. Tienes 30 días para verificarla. Después, o si el boletín no está disponible en ese momento, pide la suscripción desde **Ajustes de la cuenta**.
 
 > [!TIP]
 > Si no llega, mira la carpeta de spam o correo no deseado y espera unos minutos. Si sigue sin llegar, apúntate desde el formulario de Mailchimp, que tienes enlazado en el mensaje "Revisa tu correo".
@@ -69,7 +71,7 @@ Siempre se usa el correo de tu cuenta, nunca otro.
 
 ## Qué datos se guardan
 
-{{site_name}} no guarda a los suscriptores: tu correo y tu nombre van directos a la lista de Mailchimp, que es quien manda los correos. La web no apunta tu correo en ninguna lista propia ni en sus registros.
+{{site_name}} no guarda a los suscriptores: tu correo y tu nombre van directos a la lista de Mailchimp, que es quien manda los correos. La web no apunta tu correo en ninguna lista propia ni en sus registros. Si marcaste la casilla al crear tu cuenta, solo recuerda que la marcaste, sin tu correo, hasta que lo verificas o pasan 30 días.
 
 Mailchimp anota además desde qué IP te apuntaste, tu ubicación aproximada y qué correos abres. Todo eso sale en la copia de tus datos.
 
