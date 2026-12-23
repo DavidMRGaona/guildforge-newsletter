@@ -47,6 +47,9 @@ final class SubscribeToNewsletterJob implements ShouldBeEncrypted, ShouldQueue
 
     public int $tries = 4;
 
+    /** Never longer than PendingErasures::DAYS_KEPT_ONCE_DONE */
+    private const int DAYS_IT_MAY_WAIT = 7;
+
     /** Failures that trying again would not fix */
     private const array PERMANENT = [
         ConnectionFailure::InvalidApiKey,
@@ -111,8 +114,8 @@ final class SubscribeToNewsletterJob implements ShouldBeEncrypted, ShouldQueue
 
     /**
      * Not when the person's data was erased after they asked to join: it would put them back on the
-     * list. Nor when it waited for longer than the erasures done are remembered: nothing would say
-     * whether there was one. Asked for after an erasure still waiting, that one goes first, or it
+     * list. Nor when it waited for too long, well before the erasures done are forgotten: nothing
+     * would say whether there was one. Asked for after an erasure still waiting, that one goes first, or it
      * would delete the new subscription later.
      *
      * @throws NewsletterProviderException when the erasure cannot be done yet
@@ -123,7 +126,7 @@ final class SubscribeToNewsletterJob implements ShouldBeEncrypted, ShouldQueue
         $subscriber = SubscriberHash::fromEmail($this->email);
         $askedMs = $this->requestedAt ?? null;
 
-        if ($askedMs !== null && $askedMs <= Carbon::now()->subDays(PendingErasures::DAYS_KEPT_ONCE_DONE)->getTimestampMs()) {
+        if ($askedMs !== null && $askedMs <= Carbon::now()->subDays(self::DAYS_IT_MAY_WAIT)->getTimestampMs()) {
             Log::warning('Newsletter: a subscription waited in the queue for too long and was dropped', [
                 'subscriber' => SubscriberFingerprint::forLog($subscriber),
             ]);

@@ -25,13 +25,14 @@ use SensitiveParameter;
  * erases the person's data, so it exists if and only if that one commits; what is written here
  * outlives a failing provider, a stopped queue or a restart.
  *
- * A row done stays a week, without the hash, so a sign-up that was waiting in the queue when the
- * erasure was asked for does not put the person back on the list. Sign-ups older than that are
- * dropped by themselves (SubscribeToNewsletterJob), so the queue may stop for as long as it does.
+ * A row done stays a month, without the hash, so neither a sign-up that was waiting in the queue when
+ * the erasure was asked for nor the box ticked on registering (RegistrationChoices) puts the person
+ * back on the list. Sign-ups older than a week are dropped by themselves (SubscribeToNewsletterJob),
+ * so the queue may stop for as long as it does.
  */
 final readonly class PendingErasures
 {
-    public const int DAYS_KEPT_ONCE_DONE = 7;
+    public const int DAYS_KEPT_ONCE_DONE = 30;
 
     /** Hours without success from which somebody is told, when it might still pass by itself */
     public const int HOURS_BEFORE_OVERDUE = 24;

@@ -8,7 +8,8 @@ use Illuminate\Console\Command;
 use Modules\Newsletter\Infrastructure\Registration\RegistrationChoices;
 
 /**
- * Every day: forgets who ticked the box on registering and never verified their address in time.
+ * Every day: forgets who ticked the box on registering and never verified their address in time, or
+ * verified it while the module could not hear of it.
  */
 final class ForgetRegistrationChoicesCommand extends Command
 {
@@ -18,7 +19,7 @@ final class ForgetRegistrationChoicesCommand extends Command
 
     public function handle(RegistrationChoices $choices): int
     {
-        $this->info("Forgotten: {$choices->forgetOld()}.");
+        $this->info("Forgotten: {$choices->forgetStale()}.");
 
         return self::SUCCESS;
     }

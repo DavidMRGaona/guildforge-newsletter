@@ -15,6 +15,8 @@ use Illuminate\Contracts\Queue\ShouldQueue;
  */
 final class SubscribeAfterRegistration implements ShouldQueue
 {
+    use TriesAgainLater;
+
     public bool $afterCommit = true;
 
     public function __construct(

@@ -31,7 +31,7 @@ final class RegistrationChoicePersonalDataSourceTest extends PersonalDataSourceT
 
     protected function seedPersonalData(PersonalDataSubject $subject, PersonalDataPerson $person): void
     {
-        $this->app->make(RegistrationChoices::class)->remember((string) $subject->userId());
+        $this->app->make(RegistrationChoices::class)->remember((string) $subject->userId(), now()->getTimestampMs());
     }
 
     protected function personalDataTables(): array
@@ -44,7 +44,7 @@ final class RegistrationChoicePersonalDataSourceTest extends PersonalDataSourceT
         $this->travelTo('2026-12-23 10:00:00');
         $user = UserModel::factory()->unverified()->create();
         $subject = PersonalDataSubject::forAccount($user->id);
-        $this->app->make(RegistrationChoices::class)->remember($user->id);
+        $this->app->make(RegistrationChoices::class)->remember($user->id, now()->getTimestampMs());
 
         $export = $this->personalDataSource()->exportFor($subject);
 

@@ -13,6 +13,8 @@ use Illuminate\Contracts\Queue\ShouldQueue;
  */
 final class SubscribeOnceVerified implements ShouldQueue
 {
+    use TriesAgainLater;
+
     public bool $afterCommit = true;
 
     public function __construct(

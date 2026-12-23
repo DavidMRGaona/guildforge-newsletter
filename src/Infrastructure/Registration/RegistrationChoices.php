@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace Modules\Newsletter\Infrastructure\Registration;
 
+use App\Application\Services\TimezoneServiceInterface;
+use App\Infrastructure\Persistence\Eloquent\Models\UserModel;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
+use Modules\Newsletter\Infrastructure\Erasure\PendingErasures;
 use Modules\Newsletter\Infrastructure\Persistence\Eloquent\Models\RegistrationChoiceModel;
 
 /**
@@ -13,17 +17,27 @@ use Modules\Newsletter\Infrastructure\Persistence\Eloquent\Models\RegistrationCh
  */
 final readonly class RegistrationChoices
 {
-    /** Verified later than this, the box was ticked too long ago to act on it */
-    public const int DAYS_KEPT = 30;
+    /**
+     * Verified later than this, the box was ticked too long ago to act on it. Never longer than the
+     * erasures done are remembered: nothing would say that the address was erased since.
+     */
+    public const int DAYS_KEPT = PendingErasures::DAYS_KEPT_ONCE_DONE;
+
+    /** Time for the queue to take the choice of an address already verified */
+    private const int DAYS_TO_BE_TAKEN = 1;
+
+    public function __construct(
+        private TimezoneServiceInterface $timezone,
+    ) {}
 
     /**
      * The first time counts, if the work that remembers it runs again.
      */
-    public function remember(string $userId): void
+    public function remember(string $userId, int $askedMs): void
     {
         RegistrationChoiceModel::query()->insertOrIgnore([
             'user_id' => $userId,
-            'asked_ms' => Carbon::now()->getTimestampMs(),
+            'asked_ms' => $askedMs,
         ]);
     }
 
@@ -57,9 +71,19 @@ final readonly class RegistrationChoices
         RegistrationChoiceModel::query()->whereKey($userId)->delete();
     }
 
-    public function forgetOld(): int
+    /**
+     * The ones too old, and those nobody took though the address was verified days ago: the module
+     * was off then, or the work failed for good. Nobody is signed up that late.
+     */
+    public function forgetStale(): int
     {
-        return (int) RegistrationChoiceModel::query()->where('asked_ms', '<', $this->oldestKept())->delete();
+        $verifiedBefore = $this->timezone->toStorage(Carbon::now()->subDays(self::DAYS_TO_BE_TAKEN))->format('Y-m-d H:i:s');
+
+        return (int) RegistrationChoiceModel::query()
+            ->where(fn (Builder $choice): Builder => $choice
+                ->where('asked_ms', '<', $this->oldestKept())
+                ->orWhereIn('user_id', UserModel::query()->withTrashed()->where('email_verified_at', '<', $verifiedBefore)->select('id')))
+            ->delete();
     }
 
     private function oldestKept(): int

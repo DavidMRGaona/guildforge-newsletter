@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Newsletter\Tests\Feature\Registration;
 
+use App\Application\Impersonation\Services\ImpersonationContextInterface;
 use App\Application\Services\UserServiceInterface;
 use App\Domain\Events\RegistrationFieldsSubmitted;
 use App\Domain\Events\UserEmailVerified;
@@ -12,14 +13,18 @@ use App\Infrastructure\Persistence\Eloquent\Models\UserModel;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Events\CallQueuedListener;
+use Illuminate\Queue\Jobs\FakeJob;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\URL;
 use Modules\Newsletter\Application\Services\NewsletterAvailabilityInterface;
 use Modules\Newsletter\Application\Services\SubscriptionRequesterInterface;
 use Modules\Newsletter\Console\Commands\ForgetRegistrationChoicesCommand;
+use Modules\Newsletter\Infrastructure\Erasure\PendingErasures;
 use Modules\Newsletter\Infrastructure\Jobs\SubscribeToNewsletterJob;
+use Modules\Newsletter\Infrastructure\Persistence\Eloquent\Models\PendingErasureModel;
 use Modules\Newsletter\Infrastructure\PersonalData\SubscriptionPersonalDataSource;
 use Modules\Newsletter\Infrastructure\Registration\SubscribeAfterRegistration;
 use Modules\Newsletter\Infrastructure\Registration\SubscribeOnceVerified;
@@ -59,6 +64,7 @@ final class SubscribeOnceVerifiedTest extends ModuleTestCase
             $this->assertNotEmpty($this->app['events']->getListeners($event), $event);
             $this->assertContains(ShouldQueue::class, class_implements($listener) ?: []);
             $this->assertTrue($this->app->make($listener)->afterCommit);
+            $this->assertSame([30, 120, 600], $this->app->make($listener)->backoff());
         }
     }
 
@@ -97,12 +103,64 @@ final class SubscribeOnceVerifiedTest extends ModuleTestCase
     public function test_the_subscription_goes_to_the_address_that_was_verified(): void
     {
         $user = $this->registered(ticked: true);
-        // They mistyped it, and changed it before verifying
-        $user->forceFill(['email' => 'ana.ejemplo@example.com'])->save();
+        // They mistyped it, and changed it in their profile before verifying it
+        $user->forceFill(['pending_email' => 'ana.ejemplo@example.com'])->save();
 
+        $this->actingAs($user)->get(URL::temporarySignedRoute('verification.pending-email', now()->addHour(), [
+            'id' => $user->id,
+            'hash' => sha1('ana.ejemplo@example.com'),
+        ]))->assertSessionHas('success');
+        Queue::pushed(CallQueuedListener::class, static fn (CallQueuedListener $job): bool => $job->class === SubscribeOnceVerified::class)
+            ->each(function (CallQueuedListener $job): void {
+                $job->setJob(new FakeJob);
+                $job->handle($this->app);
+            });
+
+        Queue::assertPushed(SubscribeToNewsletterJob::class, 1);
+        Queue::assertPushed(SubscribeToNewsletterJob::class, static fn (SubscribeToNewsletterJob $job): bool => $job->email === 'ana.ejemplo@example.com');
+    }
+
+    public function test_it_counts_from_the_registration_not_from_the_queue(): void
+    {
+        $user = $this->account();
+        $this->travel(2)->hours();
+
+        $this->submit($user, ticked: true);
+
+        $this->assertSame($user->created_at?->getTimestampMs(), (int) DB::table(self::TABLE)->sole()->asked_ms);
+    }
+
+    public function test_a_deactivated_account_is_neither_remembered_nor_signed_up(): void
+    {
+        $gone = $this->account('gone@example.com');
+        $gone->delete();
+        $this->submit($gone, ticked: true);
+        $this->assertDatabaseCount(self::TABLE, 0);
+
+        $user = $this->registered(ticked: true);
+        $user->delete();
         $this->verify($user);
 
-        Queue::assertPushed(SubscribeToNewsletterJob::class, static fn (SubscribeToNewsletterJob $job): bool => $job->email === 'ana.ejemplo@example.com');
+        $this->assertNoNewsletterJobPushed();
+    }
+
+    public function test_an_account_nobody_ticked_the_box_for_is_not_signed_up_when_verified(): void
+    {
+        // As one created from the panel and marked as verified
+        $user = UserModel::factory()->create();
+
+        $this->app->make(SubscribeOnceVerified::class)->handle(new UserEmailVerified($user->id));
+
+        $this->assertNoNewsletterJobPushed();
+    }
+
+    public function test_nothing_is_asked_while_impersonating(): void
+    {
+        $this->mock(ImpersonationContextInterface::class)->shouldReceive('isActive')->andReturnTrue();
+
+        $this->registered(ticked: true, verified: true);
+
+        $this->assertNoNewsletterJobPushed();
     }
 
     public function test_it_is_asked_for_once_whatever_the_order_of_the_queue(): void
@@ -187,6 +245,34 @@ final class SubscribeOnceVerifiedTest extends ModuleTestCase
         $this->assertDatabaseCount(self::TABLE, 0);
     }
 
+    public function test_an_erasure_done_and_long_past_still_counts_when_they_verify(): void
+    {
+        $user = $this->registered(ticked: true);
+        $this->travel(1)->days();
+        $this->eraseAddress(done: true);
+        $this->travel(27)->days();
+        $this->app->make(PendingErasures::class)->forgetDone();
+
+        $this->verify($user);
+
+        Queue::assertNotPushed(SubscribeToNewsletterJob::class);
+        $this->assertDatabaseCount(self::TABLE, 0);
+    }
+
+    public function test_an_erasure_asked_for_again_after_ticking_counts_though_one_was_done_before(): void
+    {
+        $this->eraseAddress(done: true);
+        $this->travel(1)->days();
+        $user = $this->registered(ticked: true);
+        $this->travel(1)->days();
+        $this->eraseAddress(done: false);
+        $this->travel(1)->days();
+
+        $this->verify($user);
+
+        Queue::assertNotPushed(SubscribeToNewsletterJob::class);
+    }
+
     public function test_an_erasure_before_ticking_does_not_stop_it_and_notes_the_sign_up(): void
     {
         DB::transaction(fn () => $this->app->make(SubscriptionPersonalDataSource::class)->eraseFor(PersonalDataSubject::forEmail('ana@example.com')));
@@ -225,6 +311,24 @@ final class SubscribeOnceVerifiedTest extends ModuleTestCase
         $this->assertSame($recent->id, DB::table(self::TABLE)->sole()->user_id);
     }
 
+    public function test_a_choice_nobody_took_is_forgotten_and_nobody_is_signed_up_late(): void
+    {
+        $this->app->make(Kernel::class)->registerCommand($this->app->make(ForgetRegistrationChoicesCommand::class));
+        // Verified while the module was off: nobody heard of it
+        $user = $this->registered(ticked: true);
+        $this->markVerified($user);
+
+        // The queue may still be on its way
+        Artisan::call('newsletter:forget-registration-choices');
+        $this->assertDatabaseCount(self::TABLE, 1);
+
+        $this->travel(25)->hours();
+        Artisan::call('newsletter:forget-registration-choices');
+        $this->assertDatabaseCount(self::TABLE, 0);
+        $this->app->make(SubscribeOnceVerified::class)->handle(new UserEmailVerified($user->id));
+        $this->assertNoNewsletterJobPushed();
+    }
+
     /**
      * @return array<string, array{string}>
      */
@@ -260,6 +364,15 @@ final class SubscribeOnceVerifiedTest extends ModuleTestCase
         }
 
         $this->assertDatabaseCount(self::TABLE, 1);
+    }
+
+    private function eraseAddress(bool $done): void
+    {
+        DB::transaction(fn () => $this->app->make(SubscriptionPersonalDataSource::class)->eraseFor(PersonalDataSubject::forEmail('ana@example.com')));
+
+        if ($done) {
+            PendingErasureModel::query()->sole()->fill(['subscriber_hash' => null, 'completed_at' => now()])->save();
+        }
     }
 
     private function registered(bool $ticked, bool $verified = false, string $email = 'ana@example.com'): UserModel
