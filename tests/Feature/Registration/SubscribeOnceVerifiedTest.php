@@ -322,11 +322,24 @@ final class SubscribeOnceVerifiedTest extends ModuleTestCase
         Artisan::call('newsletter:forget-registration-choices');
         $this->assertDatabaseCount(self::TABLE, 1);
 
-        $this->travel(25)->hours();
+        $this->travel(8)->days();
         Artisan::call('newsletter:forget-registration-choices');
         $this->assertDatabaseCount(self::TABLE, 0);
         $this->app->make(SubscribeOnceVerified::class)->handle(new UserEmailVerified($user->id));
         $this->assertNoNewsletterJobPushed();
+    }
+
+    public function test_a_queue_stopped_for_a_weekend_does_not_lose_the_choice(): void
+    {
+        $this->app->make(Kernel::class)->registerCommand($this->app->make(ForgetRegistrationChoicesCommand::class));
+        $user = $this->registered(ticked: true);
+        $this->markVerified($user);
+
+        $this->travel(2)->days();
+        Artisan::call('newsletter:forget-registration-choices');
+        $this->app->make(SubscribeOnceVerified::class)->handle(new UserEmailVerified($user->id));
+
+        Queue::assertPushed(SubscribeToNewsletterJob::class, 1);
     }
 
     /**

@@ -60,16 +60,22 @@ final class RegistrationChoiceRaceTest extends ModuleTestCase
 
     protected function tearDown(): void
     {
-        DB::setDefaultConnection($this->first);
+        try {
+            // Not set when setUp() failed: nothing to undo then
+            if (isset($this->first)) {
+                DB::setDefaultConnection($this->first);
 
-        while (DB::transactionLevel() > 0) {
-            DB::rollBack();
+                while (DB::transactionLevel() > 0) {
+                    DB::rollBack();
+                }
+
+                DB::purge(self::SECOND);
+            }
+        } finally {
+            RefreshDatabaseState::$migrated = false;
+
+            parent::tearDown();
         }
-
-        DB::purge(self::SECOND);
-        RefreshDatabaseState::$migrated = false;
-
-        parent::tearDown();
     }
 
     /**

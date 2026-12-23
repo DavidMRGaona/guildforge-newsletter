@@ -246,7 +246,7 @@ El alta se pide a Mailchimp en un trabajo en cola, `SubscribeToNewsletterJob`:
 
 Los dos toman antes la fila de la cuenta, como hace un borrado: el que llega segundo espera, y con la cuenta anonimizada o desactivada no se anota ni se pide nada.
 
-La marca se borra sin pedir nada si el boletín no está disponible al verificar, si alguien pidió borrar los datos de esa dirección después de marcar la casilla o si pasaron más de 30 días desde el registro (`RegistrationChoices::DAYS_KEPT`). `newsletter:forget-registration-choices` borra a diario las caducadas y las que nadie recogió aunque el email se verificara hace más de un día, por ejemplo con el módulo desactivado. A nadie se le apunta más tarde sin que lo espere: puede pedirlo desde su cuenta. También se va con la cuenta, borrada o anonimizada, y sale en la copia de datos (`newsletter.registration-choice`).
+La marca se borra sin pedir nada si el boletín no está disponible al verificar, si alguien pidió borrar los datos de esa dirección después de marcar la casilla o si pasaron más de 30 días desde el registro (`RegistrationChoices::DAYS_KEPT`). `newsletter:forget-registration-choices` borra a diario las caducadas y las que nadie recogió aunque el email se verificara hace más de 7 días, por ejemplo con el módulo desactivado. A nadie se le apunta más tarde sin que lo espere: puede pedirlo desde su cuenta. También se va con la cuenta, borrada o anonimizada, y sale en la copia de datos (`newsletter.registration-choice`).
 
 ## Eventos de uso (analítica)
 

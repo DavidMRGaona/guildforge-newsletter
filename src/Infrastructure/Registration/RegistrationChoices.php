@@ -9,6 +9,7 @@ use App\Infrastructure\Persistence\Eloquent\Models\UserModel;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Modules\Newsletter\Infrastructure\Erasure\PendingErasures;
+use Modules\Newsletter\Infrastructure\Jobs\SubscribeToNewsletterJob;
 use Modules\Newsletter\Infrastructure\Persistence\Eloquent\Models\RegistrationChoiceModel;
 
 /**
@@ -23,8 +24,8 @@ final readonly class RegistrationChoices
      */
     public const int DAYS_KEPT = PendingErasures::DAYS_KEPT_ONCE_DONE;
 
-    /** Time for the queue to take the choice of an address already verified */
-    private const int DAYS_TO_BE_TAKEN = 1;
+    /** Time for the queue to take the choice of an address already verified: what a queued sign-up may wait */
+    private const int DAYS_TO_BE_TAKEN = SubscribeToNewsletterJob::DAYS_IT_MAY_WAIT;
 
     public function __construct(
         private TimezoneServiceInterface $timezone,

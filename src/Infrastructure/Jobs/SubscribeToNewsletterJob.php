@@ -48,7 +48,7 @@ final class SubscribeToNewsletterJob implements ShouldBeEncrypted, ShouldQueue
     public int $tries = 4;
 
     /** Never longer than PendingErasures::DAYS_KEPT_ONCE_DONE */
-    private const int DAYS_IT_MAY_WAIT = 7;
+    public const int DAYS_IT_MAY_WAIT = 7;
 
     /** Failures that trying again would not fix */
     private const array PERMANENT = [
