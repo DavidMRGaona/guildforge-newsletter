@@ -373,7 +373,8 @@ final class SubscribeOnceVerifiedTest extends ModuleTestCase
         try {
             $this->app->make(SubscribeOnceVerified::class)->handle(new UserEmailVerified($user->id));
             $this->fail('The worker must see the failure to try again.');
-        } catch (RuntimeException) {
+        } catch (RuntimeException $exception) {
+            $this->assertSame('no queue', $exception->getMessage());
         }
 
         $this->assertDatabaseCount(self::TABLE, 1);
