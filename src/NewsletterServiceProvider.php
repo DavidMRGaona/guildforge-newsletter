@@ -14,6 +14,7 @@ use App\Application\Modules\DTOs\PermissionDTO;
 use App\Application\Modules\DTOs\SlotRegistrationDTO;
 use App\Application\PersonalData\Contracts\PersonalDataSourceInterface;
 use App\Domain\Events\RegistrationFieldsSubmitted;
+use App\Domain\Events\UserEmailVerified;
 use App\Modules\ModuleServiceProvider;
 use Filament\Pages\Page;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -33,14 +34,17 @@ use Modules\Newsletter\Application\Services\SubscribeFailureCounterInterface;
 use Modules\Newsletter\Application\Services\SubscriptionRequesterInterface;
 use Modules\Newsletter\Console\Commands\CheckConnectionCommand;
 use Modules\Newsletter\Console\Commands\FinishErasuresCommand;
+use Modules\Newsletter\Console\Commands\ForgetRegistrationChoicesCommand;
 use Modules\Newsletter\Filament\Pages\NewsletterSettingsPage;
 use Modules\Newsletter\Filament\SiteBlocks\SubscribeSiteBlock;
 use Modules\Newsletter\Infrastructure\Analytics\NewsletterUsageEvents;
 use Modules\Newsletter\Infrastructure\Knowledge\NewsletterAvailableCapability;
+use Modules\Newsletter\Infrastructure\PersonalData\RegistrationChoicePersonalDataSource;
 use Modules\Newsletter\Infrastructure\PersonalData\SubscriptionPersonalDataSource;
 use Modules\Newsletter\Infrastructure\Providers\ConfiguredNewsletterProvider;
 use Modules\Newsletter\Infrastructure\Providers\NewsletterProviderFactory;
 use Modules\Newsletter\Infrastructure\Registration\SubscribeAfterRegistration;
+use Modules\Newsletter\Infrastructure\Registration\SubscribeOnceVerified;
 use Modules\Newsletter\Infrastructure\Registration\SubscribeOnRegistrationField;
 use Modules\Newsletter\Infrastructure\Services\CacheSubscribeFailureCounter;
 use Modules\Newsletter\Infrastructure\Services\ConnectionHealth;
@@ -98,6 +102,8 @@ final class NewsletterServiceProvider extends ModuleServiceProvider
 
         // Queued and after the commit (core#699); the listener never runs inside the registration
         Event::listen(RegistrationFieldsSubmitted::class, SubscribeAfterRegistration::class);
+        // Whoever ticked the box joins the list once their address is verified, never before (#39)
+        Event::listen(UserEmailVerified::class, SubscribeOnceVerified::class);
     }
 
     /**
@@ -110,12 +116,13 @@ final class NewsletterServiceProvider extends ModuleServiceProvider
 
     /**
      * The site keeps no subscribers, but it sends them to Mailchimp: that counts as keeping them.
+     * What it does keep is who asked for it on registering, until they verify their address.
      *
      * @return array<class-string<PersonalDataSourceInterface>>
      */
     public function registerPersonalDataSources(): array
     {
-        return [SubscriptionPersonalDataSource::class];
+        return [SubscriptionPersonalDataSource::class, RegistrationChoicePersonalDataSource::class];
     }
 
     /**
@@ -287,7 +294,7 @@ final class NewsletterServiceProvider extends ModuleServiceProvider
     private function registerConnectionCheck(): void
     {
         if ($this->app->runningInConsole()) {
-            $this->commands([CheckConnectionCommand::class, FinishErasuresCommand::class]);
+            $this->commands([CheckConnectionCommand::class, FinishErasuresCommand::class, ForgetRegistrationChoicesCommand::class]);
         }
 
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
@@ -305,6 +312,9 @@ final class NewsletterServiceProvider extends ModuleServiceProvider
             $schedule->command('newsletter:finish-erasures')
                 ->hourlyAt(20)
                 ->withoutOverlapping(120);
+
+            $schedule->command('newsletter:forget-registration-choices')
+                ->dailyAt('04:50');
         });
     }
 

@@ -340,12 +340,12 @@ final class PendingErasuresTest extends ModuleTestCase
         $this->assertSame([], $this->mailchimp->requests);
     }
 
-    public function test_one_done_is_forgotten_after_a_week(): void
+    public function test_one_done_is_forgotten_after_a_month(): void
     {
         $id = $this->register(self::ANA);
         $this->processor()->finish($id);
 
-        $this->travel(6)->days();
+        $this->travel(29)->days();
         Artisan::call('newsletter:finish-erasures');
         $this->assertDatabaseCount('newsletter_pending_erasures', 1);
 
@@ -465,7 +465,7 @@ final class PendingErasuresTest extends ModuleTestCase
 
     public function test_a_queue_stopped_for_days_never_brings_anybody_back(): void
     {
-        foreach ([2, 9] as $days) {
+        foreach ([2, 9, 40] as $days) {
             $this->mailchimp->lists[self::LIST_ID] = [];
             $job = new SubscribeToNewsletterJob(self::ANA);
             $this->travel(1)->minutes();
@@ -477,8 +477,6 @@ final class PendingErasuresTest extends ModuleTestCase
 
             $this->assertFalse($this->mailchimp->has(self::ANA), "{$days} days");
         }
-
-        $this->assertDatabaseCount('newsletter_pending_erasures', 0);
     }
 
     public function test_an_erasure_on_the_list_before_does_not_hold_a_sign_up_on_this_one(): void

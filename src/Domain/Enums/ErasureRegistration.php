@@ -15,6 +15,6 @@ enum ErasureRegistration
     /** It was already waiting and nothing changed: whoever was on it goes on */
     case AlreadyWaiting;
 
-    /** Done less than a week ago, and nothing says here that they came back: nothing was written */
+    /** Done less than 30 days ago, and nothing says here that they came back: nothing was written */
     case AlreadyDone;
 }

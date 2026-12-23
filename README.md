@@ -145,7 +145,10 @@ Los ajustes se leen y se descifran una vez por petición o trabajo en cola (repo
 
 ## Datos personales
 
-Los suscriptores están en Mailchimp, y mandarlos allí cuenta como guardarlos: el módulo ofrece una fuente del contrato de datos personales del core, `newsletter.subscription` (`SubscriptionPersonalDataSource`). Una suscripción es de una dirección, no de una cuenta. Por eso vale para emails sin cuenta y, en una cuenta, solo cuenta su email verificado.
+Los suscriptores están en Mailchimp, y mandarlos allí cuenta como guardarlos: el módulo ofrece dos fuentes del contrato de datos personales del core:
+
+- `newsletter.subscription` (`SubscriptionPersonalDataSource`), la suscripción. Es de una dirección, no de una cuenta. Por eso vale para emails sin cuenta y, en una cuenta, solo cuenta su email verificado. Es la que describen los apartados siguientes.
+- `newsletter.registration-choice` (`RegistrationChoicePersonalDataSource`), que la cuenta marcó la casilla del registro, y cuándo. Es de la cuenta y está en la web, solo mientras no verifica su email. No pregunta a Mailchimp.
 
 **Solo la lista de los ajustes.** Ni las demás audiencias de la cuenta de Mailchimp ni la lista que hubiera antes se miran. Al elegir otra lista, los ajustes lo avisan.
 
@@ -164,14 +167,14 @@ Son varias peticiones seguidas, con 5 segundos cada una y 30 en total. Si Mailch
 
 Un Mailchimp caído no frena la baja de nadie, y el borrado nunca se da por hecho. `erase()` solo termina bien con un 204 exacto de `delete-permanent`, o con un 404 del suscriptor después de comprobar que la lista existe, porque Mailchimp responde el mismo 404 cuando falta la lista. Cualquier otro 2xx y las redirecciones, que no se siguen, son fallos.
 
-La tabla no guarda el email, el nombre ni la cuenta: solo el MD5 que pide Mailchimp, cifrado, y una huella firmada para no repetir. El MD5 se vacía al terminar y la fila se borra a los 7 días.
+La tabla no guarda el email, el nombre ni la cuenta: solo el MD5 que pide Mailchimp, cifrado, y una huella firmada para no repetir. El MD5 se vacía al terminar y la fila se borra a los 30 días (`PendingErasures::DAYS_KEPT_ONCE_DONE`), lo mismo que dura la marca de la casilla del registro. Con menos, una marca antigua podría volver a apuntar una dirección ya borrada.
 
 | Situación | Copia | Borrado |
 |---|---|---|
 | El boletín nunca se ha configurado | Nada | Hecho, no hay a quién borrar |
 | Los ajustes o la clave guardada no se pueden leer | Falla | Falla, no se borra nada |
 | Clave caducada, lista inexistente o Mailchimp sin respuesta | Falla | Queda pendiente |
-| Cuenta con el email sin verificar | Nada | No toca Mailchimp |
+| Cuenta con el email sin verificar | Solo que marcó la casilla del registro, si la marcó | Se borra esa marca. No toca Mailchimp |
 
 **Una clave caducada hace fallar la copia de todos** hasta arreglarla o desactivar el módulo. Es la regla general del contrato: nunca una copia incompleta.
 
@@ -182,7 +185,8 @@ El orden se decide en milisegundos con lo que guarda la fila: cuándo se pidió 
 | Qué pasa | Qué se hace |
 |---|---|
 | Un alta que estaba en cola cuando se pidió el borrado | Se descarta |
-| Un alta que lleva en cola más de 7 días | Se descarta: ya no se puede saber si hubo un borrado después |
+| Un alta que lleva en cola más de 7 días | Se descarta: es demasiado vieja para actuar sobre ella |
+| Una dirección borrada después de marcar la casilla del registro y antes de verificarla | La marca se borra sin pedir el alta |
 | Un alta pedida en la web con el borrado pendiente en la misma lista | Primero termina el borrado |
 | Alguien se apunta con el formulario de Mailchimp mientras su borrado está atascado | Se borra igualmente y tendrá que apuntarse otra vez. Nada demuestra que fuera esa persona: la audiencia puede no pedir confirmación, y una importación da los mismos datos |
 | Se pide otra vez un borrado pendiente | No cambia nada, salvo que conste un alta posterior en la web: entonces cuenta como pedido ahora |
@@ -194,7 +198,7 @@ Se acepta que, si `CheckErasedSubscriberJob` se pierde (por ejemplo, al vaciar l
 
 **Volver a suscribirse.** Mailchimp no deja volver por la API a una dirección borrada para siempre: solo desde su propio formulario. La web no puede decírselo a nadie sin revelar que se borró, así que ofrece ese formulario a todo el que pide el alta. Su dirección la guarda la comprobación de la conexión (`signup_url`). Ese rechazo no cuenta como un fallo de Mailchimp.
 
-**Límites.** Quien cambió de email puede seguir suscrito con el anterior, que solo se encuentra buscando esa dirección. Lo mismo pasa con quien marcó la casilla del registro y nunca verificó su email. Mientras dura el plazo para arrepentirse de una baja, el boletín sigue llegando: la baja borra los datos cuando termina ese plazo.
+**Límites.** Quien cambió de email puede seguir suscrito con el anterior, que solo se encuentra buscando esa dirección. Lo mismo pasa con quien marcó la casilla del registro antes de la versión que espera a la verificación y nunca verificó su email: en la lista no hay nada que distinga esas altas de las que pidió la dueña de la dirección, así que no se tocan. Mientras dura el plazo para arrepentirse de una baja, el boletín sigue llegando: la baja borra los datos cuando termina ese plazo.
 
 ## Formulario de suscripción
 
@@ -235,7 +239,14 @@ El alta se pide a Mailchimp en un trabajo en cola, `SubscribeToNewsletterJob`:
 
 `POST` y `DELETE /perfil/boletin` usan siempre el email de la cuenta con la sesión iniciada, nunca uno de la petición, y solo actúan si el estado lo permite (no se encola un alta para una dirección rebotada ni una baja para quien no está en la lista). Ambos van en cola con trabajos cifrados (`SubscribeToNewsletterJob`, `UnsubscribeFromNewsletterJob`). Tras pedir el alta se recuerda «pendiente» solo 60 segundos (el resto de estados, 5 minutos) y se anota por hash que la persona volvió a apuntarse: una baja que esperaba un reintento comprueba la marca y se descarta si el alta fue posterior. Las rutas llevan `auth`, `email.verified-if-required` y `throttle:newsletter-profile` (30 lecturas o 6 cambios por minuto y cuenta) y no existen mientras el boletín no esté disponible. Durante una impersonación la pestaña se oculta (props compartidas) y el servicio y el requester no consultan ni escriben nada. Los trabajos de alta y baja borran de `failed_jobs` su copia cifrada si se rinden (`ForgetsFailedJobCopy`).
 
-**Casilla del registro** (`newsletter.subscribe`, contrato de campos del registro del core): «Quiero recibir el boletín», siempre desmarcada y solo disponible mientras lo esté el boletín. Si se marca, `SubscribeAfterRegistration` (en cola, `afterCommit`) lee la cuenta por su id, vuelve a comprobar la disponibilidad y pide el alta con `SubscriptionRequesterInterface`, que manda la confirmación de Mailchimp.
+**Casilla del registro** (`newsletter.subscribe`, contrato de campos del registro del core): «Quiero recibir el boletín», siempre desmarcada y solo disponible mientras lo esté el boletín. Quien la marca entra en la lista cuando **verifica su email**, exija o no el sitio verificarlo: una dirección que nadie ha demostrado suya quedaría en Mailchimp sin nadie que pudiera borrarla.
+
+1. `SubscribeAfterRegistration` (en cola, `afterCommit`) vuelve a comprobar la disponibilidad y anota la cuenta en `newsletter_registration_choices`: su id y cuándo se registró, nunca el email. Si el email ya está verificado, sigue con el paso 2 en ese instante.
+2. `SubscribeOnceVerified` escucha `UserEmailVerified` (core ≥ 3.121.0). `RegistrationSubscriber` recoge la marca y pide el alta con `SubscriptionRequesterInterface`, con el email que tiene la cuenta entonces. La marca se borra y el alta se encola en la misma transacción, así que se pide una sola vez aunque los dos listeners se crucen, y un fallo se reintenta con esperas. Verificar después otra dirección no pide nada.
+
+Los dos toman antes la fila de la cuenta, como hace un borrado: el que llega segundo espera, y con la cuenta anonimizada o desactivada no se anota ni se pide nada.
+
+La marca se borra sin pedir nada si el boletín no está disponible al verificar, si alguien pidió borrar los datos de esa dirección después de marcar la casilla o si pasaron más de 30 días desde el registro (`RegistrationChoices::DAYS_KEPT`). `newsletter:forget-registration-choices` borra a diario las caducadas y las que nadie recogió aunque el email se verificara hace más de 7 días, por ejemplo con el módulo desactivado. A nadie se le apunta más tarde sin que lo espere: puede pedirlo desde su cuenta. También se va con la cuenta, borrada o anonimizada, y sale en la copia de datos (`newsletter.registration-choice`).
 
 ## Eventos de uso (analítica)
 
@@ -243,7 +254,7 @@ Con la analítica de uso del core activada (core ≥ 3.105.0), el módulo declar
 
 | Evento | Propiedades | Cuándo |
 |--------|-------------|--------|
-| `newsletter.subscription.requested` | `placement`: `footer`, `popup`, `link_page`, `page`, `profile`, `registration` u `other` | Se pide un alta. Formulario web: tras `SubscriptionRequesterInterface::request()` en `NewsletterController::store`, nunca con el campo trampa relleno ni desde el trabajo en cola. El navegador manda `placement` (el bloque, con `useSiteBlockPlacement()`; la página `/newsletter`, con `page`); si falta o no es uno de esos cuatro, cuenta como `other`. Perfil: solo si el estado cambia de verdad a «pendiente» (`profile`). Casilla del registro: solo si se pidió el alta (`registration`; el listener va en cola: se registra como el sistema cuando lo ejecuta un worker; con la cola `sync`, como el visitante de la petición del registro) |
+| `newsletter.subscription.requested` | `placement`: `footer`, `popup`, `link_page`, `page`, `profile`, `registration` u `other` | Se pide un alta. Formulario web: tras `SubscriptionRequesterInterface::request()` en `NewsletterController::store`, nunca con el campo trampa relleno ni desde el trabajo en cola. El navegador manda `placement` (el bloque, con `useSiteBlockPlacement()`; la página `/newsletter`, con `page`); si falta o no es uno de esos cuatro, cuenta como `other`. Perfil: solo si el estado cambia de verdad a «pendiente» (`profile`). Casilla del registro: cuando se pide el alta, al verificar el email (`registration`; el listener va en cola: se registra como el sistema cuando lo ejecuta un worker; con la cola `sync`, como el visitante de esa petición) |
 | `newsletter.subscription.cancelled` | ninguna | Baja desde el perfil, solo si había una suscripción que cancelar. **Cuenta solo las bajas hechas desde el perfil**: los enlaces de baja del proveedor nunca llegan a la web |
 
 No hay evento de confirmación: la confirmación ocurre en la página del proveedor y la web no la ve (no hay webhook). `/perfil/*` nunca se mide, así que los eventos del perfil salen con la dirección fija del módulo. Cambiar el nombre de un evento rompe los paneles que se apoyan en él.

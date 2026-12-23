@@ -156,7 +156,7 @@ return [
 
     'registration' => [
         'label' => 'I want to receive the newsletter',
-        'description' => 'We will email you to confirm the subscription. You can unsubscribe whenever you like.',
+        'description' => 'Once you verify your email we will send you another one to confirm the subscription. You can unsubscribe whenever you like.',
     ],
 
     'profile' => [

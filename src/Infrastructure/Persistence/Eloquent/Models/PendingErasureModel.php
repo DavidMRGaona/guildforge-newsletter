@@ -12,7 +12,7 @@ use Illuminate\Support\Carbon;
 use Modules\Newsletter\Domain\Enums\ConnectionFailure;
 
 /**
- * A subscriber the provider still has to delete for good (or did less than a week ago).
+ * A subscriber the provider still has to delete for good (or did less than a month ago).
  *
  * @property string $id
  * @property string $list_id

@@ -156,7 +156,7 @@ return [
 
     'registration' => [
         'label' => 'Quiero recibir el boletín',
-        'description' => 'Te enviaremos un correo para confirmar la suscripción. Puedes darte de baja cuando quieras.',
+        'description' => 'Cuando verifiques tu email te enviaremos otro correo para confirmar la suscripción. Puedes darte de baja cuando quieras.',
     ],
 
     'profile' => [

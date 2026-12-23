@@ -19,7 +19,7 @@ use SensitiveParameter;
 use Throwable;
 
 /**
- * Somebody deleted from the provider less than a week ago asks to be erased again. Erasing twice must
+ * Somebody deleted from the provider less than 30 days ago asks to be erased again. Erasing twice must
  * change nothing stored, so nothing is written down: this asks the provider whether they came back
  * through its own form, and only then opens the erasure again, or writes it down anew when the
  * cleaning took it away meanwhile.

@@ -51,7 +51,7 @@ Mientras la conexión funciona, el boletín aparece en estos sitios, y en ningun
 
 - **El bloque "Suscripción al boletín"**, que añades al pie (*Sitio web → Pie de página*), a una ventana emergente o a la página de enlaces, si la web la tiene. Sus ajustes son el **Texto de presentación**, el **Texto del botón** y **Pedir el nombre**. En el pie sale compacto, para que no pese más que las demás columnas: el correo y el botón van en la misma fila (en pantallas pequeñas, uno debajo del otro) y el consentimiento va en letra pequeña con el enlace a la política en la misma frase. En una ventana emergente y en la página de enlaces sale completo.
 - **La página `/newsletter`.** Para enlazarla, crea un enlace a `/newsletter` en el menú público.
-- **La sección "Boletín" de Ajustes de la cuenta** de cada persona y una casilla en el registro.
+- **La sección "Boletín" de Ajustes de la cuenta** de cada persona y una casilla en el registro. Quien la marca entra en la lista cuando verifica su email, no antes. Si no lo verifica en 30 días, o el boletín está oculto cuando lo hace, tiene que pedirlo desde su cuenta.
 
 ## Si Mailchimp falla
 
