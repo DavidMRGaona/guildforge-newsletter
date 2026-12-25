@@ -17,7 +17,7 @@ La web no guarda suscriptores: cada alta va a una lista (audiencia) de Mailchimp
 
 ## Requisitos
 
-- GuildForge core `^3.117.0`
+- GuildForge core `^3.128.0`
 - PHP >= 8.5, Laravel >= 13, Filament 5
 - Una cuenta de Mailchimp con una audiencia y una clave de API
 - El planificador (`schedule:run` cada minuto) y un worker de colas en marcha: las altas, las bajas y los avisos van en cola, y la comprobación de la conexión la lanza el planificador
@@ -199,6 +199,10 @@ Se acepta que, si `CheckErasedSubscriberJob` se pierde (por ejemplo, al vaciar l
 **Volver a suscribirse.** Mailchimp no deja volver por la API a una dirección borrada para siempre: solo desde su propio formulario. La web no puede decírselo a nadie sin revelar que se borró, así que ofrece ese formulario a todo el que pide el alta. Su dirección la guarda la comprobación de la conexión (`signup_url`). Ese rechazo no cuenta como un fallo de Mailchimp.
 
 **Límites.** Quien cambió de email puede seguir suscrito con el anterior, que solo se encuentra buscando esa dirección. Lo mismo pasa con quien marcó la casilla del registro antes de la versión que espera a la verificación y nunca verificó su email: en la lista no hay nada que distinga esas altas de las que pidió la dueña de la dirección, así que no se tocan. Mientras dura el plazo para arrepentirse de una baja, el boletín sigue llegando: la baja borra los datos cuando termina ese plazo.
+
+### Política de privacidad
+
+Lo que la política de privacidad del sitio dice de el boletín está en `src/Infrastructure/Legal/NewsletterPolicyPieces.php` (contrato del core `docs/modules/privacy-policy-pieces.md`), solo en castellano y sin `lang/`. **Si cambia qué datos se guardan, cuánto tiempo o quién los ve, hay que repasar ese texto en el mismo cambio.** `tests/Feature/Legal/PrivacyPolicyPiecesTest.php` compara sus frases con lo que hace el código.
 
 ## Formulario de suscripción
 
