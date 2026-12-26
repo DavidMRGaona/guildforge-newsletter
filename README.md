@@ -202,7 +202,7 @@ Se acepta que, si `CheckErasedSubscriberJob` se pierde (por ejemplo, al vaciar l
 
 ### Política de privacidad
 
-Lo que la política de privacidad del sitio dice de el boletín está en `src/Infrastructure/Legal/NewsletterPolicyPieces.php` (contrato del core `docs/modules/privacy-policy-pieces.md`), solo en castellano y sin `lang/`. **Si cambia qué datos se guardan, cuánto tiempo o quién los ve, hay que repasar ese texto en el mismo cambio.** `tests/Feature/Legal/PrivacyPolicyPiecesTest.php` compara sus frases con lo que hace el código.
+Lo que la política de privacidad del sitio dice del boletín está en `src/Infrastructure/Legal/NewsletterPolicyPieces.php` (contrato del core `docs/modules/privacy-policy-pieces.md`), solo en castellano y sin `lang/`. **Si cambia qué datos se guardan, cuánto tiempo o quién los ve, hay que repasar ese texto en el mismo cambio.** `tests/Feature/Legal/PrivacyPolicyPiecesTest.php` compara sus frases con lo que hace el código.
 
 ## Formulario de suscripción
 
