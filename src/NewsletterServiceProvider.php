@@ -8,6 +8,7 @@ use App\Application\Analytics\DTOs\UsageEventDefinitionDTO;
 use App\Application\Authorization\Services\AuthorizationServiceInterface;
 use App\Application\Impersonation\Services\ImpersonationContextInterface;
 use App\Application\Knowledge\Contracts\KnowledgeCapabilityInterface;
+use App\Application\Legal\Contracts\PrivacyPolicyPiecesInterface;
 use App\Application\Mail\DTOs\MailCategoryDTO;
 use App\Application\Modules\DTOs\PagePrefixDTO;
 use App\Application\Modules\DTOs\PermissionDTO;
@@ -39,6 +40,7 @@ use Modules\Newsletter\Filament\Pages\NewsletterSettingsPage;
 use Modules\Newsletter\Filament\SiteBlocks\SubscribeSiteBlock;
 use Modules\Newsletter\Infrastructure\Analytics\NewsletterUsageEvents;
 use Modules\Newsletter\Infrastructure\Knowledge\NewsletterAvailableCapability;
+use Modules\Newsletter\Infrastructure\Legal\NewsletterPolicyPieces;
 use Modules\Newsletter\Infrastructure\PersonalData\RegistrationChoicePersonalDataSource;
 use Modules\Newsletter\Infrastructure\PersonalData\SubscriptionPersonalDataSource;
 use Modules\Newsletter\Infrastructure\Providers\ConfiguredNewsletterProvider;
@@ -123,6 +125,16 @@ final class NewsletterServiceProvider extends ModuleServiceProvider
     public function registerPersonalDataSources(): array
     {
         return [SubscriptionPersonalDataSource::class, RegistrationChoicePersonalDataSource::class];
+    }
+
+    /**
+     * What the privacy policy says about the module (core >= 3.128, core#1278).
+     *
+     * @return array<class-string<PrivacyPolicyPiecesInterface>>
+     */
+    public function registerPrivacyPolicyPieces(): array
+    {
+        return [NewsletterPolicyPieces::class];
     }
 
     /**
