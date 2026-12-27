@@ -34,11 +34,14 @@ use Modules\Newsletter\Filament\Pages\NewsletterSettingsPage;
 use Modules\Newsletter\Infrastructure\Erasure\PendingErasures;
 use Modules\Newsletter\Infrastructure\Persistence\Eloquent\Models\PendingErasureModel;
 use Modules\Newsletter\NewsletterServiceProvider;
+use Modules\Newsletter\Tests\Support\ChangesApplicationKey;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\Modules\ModuleTestCase;
 
 final class NewsletterSettingsPageTest extends ModuleTestCase
 {
+    use ChangesApplicationKey;
+
     private const string KEY = 'fakemailchimpkeyfakemailchimpkey-us21';
 
     private const string OTHER_KEY = 'otherfakekeyzzzzotherfakekeyzzzz-us6';
@@ -456,6 +459,40 @@ final class NewsletterSettingsPageTest extends ModuleTestCase
         $this->assertNull(PendingErasureModel::query()->findOrFail($late)->completed_at);
         $log->shouldHaveReceived('warning')->withArgs(static fn (string $message, array $context = []): bool => ($context['erasures'] ?? null) === [$ana => 'list_not_found']
             && ($context['actor_id'] ?? '') !== '')->once();
+    }
+
+    /** Only their number, the day and the list: whose they were, nobody knows any more */
+    public function test_the_ones_that_can_no_longer_be_read_are_counted_apart(): void
+    {
+        $this->travelTo('2026-12-12 10:00:00');
+        $this->storeConfigured();
+        $lost = [$this->waiting('ana@example.com')];
+        $this->changeApplicationKey(keepingTheOneBefore: false);
+        $this->storeConfigured();
+        $this->travel(2)->days();
+        $this->waiting('blas@example.com');
+        $this->actingAsPanelAdmin();
+
+        Livewire::test(NewsletterSettingsPage::class)
+            ->assertSee('Quedan 2 personas por borrar en Mailchimp')
+            ->assertSee('Hay 1 persona que la web ya no puede borrar')
+            ->assertSee('es alguien cuyos datos se borraron de la web el 12/12/2026. Identificador de la audiencia: '.self::LIST.'. Después, pulsa "Dar por borradas".');
+
+        $lost[] = $this->waiting('carla@example.com', ConnectionFailure::Unreachable);
+        PendingErasureModel::query()->whereKey($lost[1])->update(['subscriber_hash' => null, 'list_id' => 'zz99yy88xx']);
+
+        $page = Livewire::test(NewsletterSettingsPage::class)
+            ->assertSee('Hay 2 personas que la web ya no puede borrar')
+            ->assertSee('son personas cuyos datos se borraron de la web desde el 12/12/2026. Identificador de la audiencia: '.self::LIST.', zz99yy88xx.')
+            ->mountAction(TestAction::make('giveUpErasures')->schemaComponent());
+        $instance = $page->instance();
+        $this->assertInstanceOf(NewsletterSettingsPage::class, $instance);
+        $this->assertSame('Dar por borradas a 2 personas', $instance->getMountedAction()?->getModalHeading());
+        $page->fillForm(['confirmation' => true])->callMountedAction()->assertHasNoFormErrors();
+
+        $this->assertSame(1, PendingErasureModel::query()->waiting()->count());
+        $this->assertSame(2, PendingErasureModel::query()->whereKey($lost)->whereNotNull('completed_at')->count());
+        Livewire::test(NewsletterSettingsPage::class)->assertDontSee('que la web ya no puede borrar');
     }
 
     public function test_which_ones_cannot_be_chosen_from_the_browser(): void

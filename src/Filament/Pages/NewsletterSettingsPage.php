@@ -24,6 +24,7 @@ use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -39,6 +40,7 @@ use Modules\Newsletter\Domain\Enums\NewsletterProviderName;
 use Modules\Newsletter\Domain\ValueObjects\ConnectionCheck;
 use Modules\Newsletter\Domain\ValueObjects\MailchimpApiKey;
 use Modules\Newsletter\Infrastructure\Erasure\PendingErasures;
+use Modules\Newsletter\Infrastructure\Persistence\Eloquent\Models\PendingErasureModel;
 use Modules\Newsletter\Infrastructure\Services\ConnectionHealth;
 use SensitiveParameter;
 
@@ -161,6 +163,11 @@ final class NewsletterSettingsPage extends Page implements HasForms
                     ->iconColor('warning')
                     ->visible(fn (): bool => $this->erasures()->waiting > 0)
                     ->schema([
+                        Callout::make(fn (): string => $this->unreadableText('heading'))
+                            ->description(fn (): string => $this->unreadableText('body'))
+                            ->status('danger')
+                            ->visible(fn (): bool => $this->unreadableErasures()->isNotEmpty())
+                            ->columnSpanFull(),
                         Actions::make([
                             $this->retryErasuresAction(),
                             $this->giveUpErasuresAction(),
@@ -279,13 +286,11 @@ final class NewsletterSettingsPage extends Page implements HasForms
             ->icon('heroicon-o-check-circle')
             ->color('danger')
             ->outlined()
-            ->visible(fn (): bool => $this->erasures()->overdue > 0)
+            ->visible(static fn (): bool => app(PendingErasures::class)->mayBeGivenUp() !== [])
             ->requiresConfirmation()
             // The ones there are when it opens: the dialog counts them and only they are given up
             ->mountUsing(function (Schema $schema): void {
-                /** @var list<string> $ids */
-                $ids = app(PendingErasures::class)->overdue()->pluck('id')->all();
-                $this->erasuresToGiveUp = $ids;
+                $this->erasuresToGiveUp = app(PendingErasures::class)->mayBeGivenUp();
                 $schema->fill();
             })
             ->modalHeading(fn (): string => trans_choice('newsletter::messages.erasures.panel.give_up_heading', count($this->erasuresToGiveUp), ['count' => count($this->erasuresToGiveUp)]))
@@ -321,6 +326,29 @@ final class NewsletterSettingsPage extends Page implements HasForms
     private function erasures(): PendingErasuresSummary
     {
         return app(PendingErasures::class)->summary();
+    }
+
+    /**
+     * @return Collection<int, PendingErasureModel>
+     */
+    private function unreadableErasures(): Collection
+    {
+        return app(PendingErasures::class)->unreadable();
+    }
+
+    /**
+     * How many, since when and on which lists: all that is left to look for them by hand.
+     */
+    private function unreadableText(string $part): string
+    {
+        $erasures = $this->unreadableErasures();
+        $oldest = $erasures->first()?->pending_since;
+
+        return trans_choice('newsletter::messages.erasures.panel.unreadable_'.$part, $erasures->count(), [
+            'count' => $erasures->count(),
+            'date' => $oldest instanceof DateTimeInterface ? app(TimezoneServiceInterface::class)->format($oldest, 'd/m/Y') : '',
+            'lists' => $erasures->pluck('list_id')->unique()->implode(', '),
+        ]);
     }
 
     private function erasuresDescription(): string

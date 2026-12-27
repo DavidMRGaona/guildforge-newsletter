@@ -96,9 +96,25 @@ La lista anterior deja de mirarse en cuanto guardas la nueva. Antes de cambiarla
 Con **Reintentar ahora** la web lo intenta sin esperar a la hora siguiente. Si el motivo es la clave o la lista, arréglalas primero: la clave tiene que ser de la misma cuenta de Mailchimp.
 
 > [!WARNING]
-> **Dar por borradas** aparece cuando el fallo no se arregla solo: al momento si es la clave o la lista, y al cabo de un día si Mailchimp no responde. Hace que la web deje de intentarlo, y no se puede deshacer. Úsalo solo si has comprobado que esas personas ya no están en Mailchimp, por ejemplo porque la cuenta ya no existe.
+> **Dar por borradas** aparece cuando el fallo no se arregla solo: al momento si es la clave o la lista, o si la web ya no sabe a quién borrar, y al cabo de un día si Mailchimp no responde. Hace que la web deje de intentarlo, y no se puede deshacer. Úsalo solo si has comprobado que esas personas ya no están en Mailchimp, por ejemplo porque la cuenta ya no existe.
 
-Mientras la clave o la lista no funcionen, nadie podrá descargar una copia de sus datos. Si ya no usas Mailchimp, desactiva el módulo, pero antes comprueba que no quede nadie por borrar.
+Mientras la clave o la lista no funcionen, nadie podrá descargar una copia de sus datos. Si ya no usas Mailchimp, deshabilita el módulo cuando no quede nadie por borrar.
+
+### Si la web ya no sabe a quién borrar
+
+Pasa cuando cambia la clave de la aplicación. Los ajustes dicen cuántas personas son, desde qué día y en qué audiencia estaban, pero no quiénes son: esa información estaba cifrada con la clave anterior.
+
+1. Pregunta a quien lleva el servidor si conserva la clave anterior. Si la añade como clave antigua, la web termina los borrados sola.
+2. Si no la conserva, busca en Mailchimp a quienes pidieron que se borraran sus datos o se dieron de baja de la web en esas fechas, y bórralos allí para siempre.
+3. Pulsa **Dar por borradas**.
+
+### Si vas a deshabilitar o desinstalar el boletín
+
+Antes, comprueba que no quede nadie por borrar. Si queda alguien, la web te lo dice al hacerlo, con cuántas personas son:
+
+- **Al deshabilitarlo**, siguen anotadas, pero no se borran ni te llega ningún aviso hasta que lo habilites de nuevo.
+- **Al desinstalarlo conservando sus datos**, pasa lo mismo hasta que lo instales y lo habilites otra vez.
+- **Al desinstalarlo borrando sus datos**, la web deja de saber quiénes son y ya no puede borrarlas. Tendrás que hacerlo a mano en Mailchimp, o borrar allí la audiencia entera si ya no la usas.
 
 ## Si algo no sale bien
 

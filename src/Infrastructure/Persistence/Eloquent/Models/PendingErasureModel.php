@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Modules\Newsletter\Infrastructure\Persistence\Eloquent\Models;
 
 use App\Infrastructure\Persistence\Eloquent\Concerns\StoresInstantsInStorageTimezone;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use InvalidArgumentException;
 use Modules\Newsletter\Domain\Enums\ConnectionFailure;
+use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
 
 /**
  * A subscriber the provider still has to delete for good (or did less than a month ago).
@@ -46,6 +49,19 @@ final class PendingErasureModel extends Model
     public function scopeWaiting(Builder $query): void
     {
         $query->whereNull('completed_at');
+    }
+
+    /**
+     * Whom to delete, or null when that can no longer be read: the application key changed and the one
+     * before was not kept (the cast tries every key the site has).
+     */
+    public function subscriber(): ?SubscriberHash
+    {
+        try {
+            return SubscriberHash::fromStored((string) $this->subscriber_hash);
+        } catch (DecryptException|InvalidArgumentException) {
+            return null;
+        }
     }
 
     /**

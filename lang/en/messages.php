@@ -111,10 +111,18 @@ return [
             'body' => '{1} The data of :count person was erased from the site, but Mailchimp still keeps them on the newsletter list.|[2,*] The data of :count people was erased from the site, but Mailchimp still keeps them on the newsletter list.',
             'hint' => 'The site tries every hour. If it does not sort itself out, check the key and the list in the newsletter settings.',
         ],
+        // The keys are the values of the core's ModuleRemoval
+        'removal' => [
+            'disable' => '{1} :count person still has to be deleted from Mailchimp. While the module is disabled, the site will not delete them nor remind you that they are still waiting. It will try again once you enable it.|[2,*] :count people still have to be deleted from Mailchimp. While the module is disabled, the site will not delete them nor remind you that they are still waiting. It will try again once you enable it.',
+            'uninstall_keeping_data' => '{1} :count person still has to be deleted from Mailchimp. They stay written down, but the site will not try again until you install and enable the module again. If you do not plan to, cancel, enable it and wait until nobody is left.|[2,*] :count people still have to be deleted from Mailchimp. They stay written down, but the site will not try again until you install and enable the module again. If you do not plan to, cancel, enable it and wait until nobody is left.',
+            'uninstall_deleting_data' => '{1} :count person still has to be deleted from Mailchimp. If you delete the module\'s data, the site will no longer know who they are and will not be able to delete them. To avoid it, cancel, enable the module and wait until nobody is left. If you no longer use Mailchimp, delete the whole audience there.|[2,*] :count people still have to be deleted from Mailchimp. If you delete the module\'s data, the site will no longer know who they are and will not be able to delete them. To avoid it, cancel, enable the module and wait until nobody is left. If you no longer use Mailchimp, delete the whole audience there.',
+        ],
         'panel' => [
             'heading' => '{1} :count person still has to be deleted from Mailchimp|[2,*] :count people still have to be deleted from Mailchimp',
             'since' => 'Their data is already erased from the site. The oldest one has been waiting since :date. The site tries every hour.',
             'reason' => 'Last attempt: :reason',
+            'unreadable_heading' => '{1} There is :count person the site can no longer delete|[2,*] There are :count people the site can no longer delete',
+            'unreadable_body' => '{1} The application key changed and who they are can no longer be read. If whoever runs the server keeps the previous key, they can add it and the site will finish deleting them. Otherwise they have to be deleted by hand in Mailchimp: their data was erased from the site on :date. Audience ID: :lists. Afterwards, press "Count as deleted".|[2,*] The application key changed and who they are can no longer be read. If whoever runs the server keeps the previous key, they can add it and the site will finish deleting them. Otherwise they have to be deleted by hand in Mailchimp: their data has been erased from the site since :date. Audience ID: :lists. Afterwards, press "Count as deleted".',
             'retry' => 'Try again now',
             'retrying' => 'Trying again',
             'retrying_body' => 'Open the page again in a few minutes to see whether anybody is left.',
