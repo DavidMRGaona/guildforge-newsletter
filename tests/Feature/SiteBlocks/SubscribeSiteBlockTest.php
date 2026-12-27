@@ -92,7 +92,7 @@ final class SubscribeSiteBlockTest extends ModuleTestCase
     public function test_someone_signed_in_gets_their_address_and_name_already_filled_in(): void
     {
         $this->configureNewsletter();
-        $user = UserModel::factory()->create(['name' => 'Ana Ejemplo', 'email' => 'ana@example.com']);
+        $user = UserModel::factory()->create(['name' => 'Ana Ejemplo Apellido', 'display_name' => 'Ana Ejemplo', 'email' => 'ana@example.com']);
 
         $block = $this->resolve([], SiteBlockPlacement::Footer, $user);
 

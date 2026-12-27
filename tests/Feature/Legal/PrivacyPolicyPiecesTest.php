@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Queue;
 use Modules\Newsletter\Infrastructure\Erasure\PendingErasures;
 use Modules\Newsletter\Infrastructure\PersonalData\SubscriptionPersonalDataSource;
 use Modules\Newsletter\Infrastructure\Registration\RegistrationChoices;
+use Modules\Newsletter\Infrastructure\Support\AccountSubscriberName;
 use Modules\Newsletter\Tests\Support\ConfiguresNewsletter;
 use Tests\Support\Legal\PrivacyPolicyPiecesTestCase;
 
@@ -47,6 +48,19 @@ final class PrivacyPolicyPiecesTest extends PrivacyPolicyPiecesTestCase
         $this->assertStringContainsString('durante '.RegistrationChoices::DAYS_KEPT.' días como máximo.', $use->data);
         $this->assertStringContainsString('Después, durante '.PendingErasures::DAYS_KEPT_ONCE_DONE.' días, guardamos una huella', $use->retention);
         $this->assertStringContainsString(RetentionLabel::DeletionGrace->token(), $use->retention);
+    }
+
+    /**
+     * «Si se suscribe desde su cuenta o al registrarse, el nombre es su nombre público. Si no tiene, solo se
+     * envía su correo.» What is really sent, by every way of joining: AccountNameNeverShownTest.
+     */
+    public function test_the_name_sent_is_the_public_one_as_the_policy_says(): void
+    {
+        $this->assertStringContainsString('Si se suscribe desde su cuenta o al registrarse, el nombre es su nombre público. Si no tiene, solo se envía su correo.', $this->policyPieces()->uses[0]->data);
+
+        $account = UserModel::factory()->make(['name' => 'Ana Ejemplo Apellido', 'display_name' => 'Ana']);
+        $this->assertSame('Ana', AccountSubscriberName::of($account));
+        $this->assertNull(AccountSubscriberName::of($account->fill(['display_name' => null])));
     }
 
     /**

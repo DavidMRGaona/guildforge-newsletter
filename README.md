@@ -211,9 +211,21 @@ El mismo formulario aparece en tres sitios, y en ninguno mientras el boletín no
 - **Bloque `newsletter.subscribe`** para el pie (*Sitio web → Pie de página*) y para las ventanas emergentes de anuncios. Sus ajustes son planos: texto de presentación, texto del botón y si se pide el nombre. Con el proveedor caído el bloque no se pinta.
 - **Página `/newsletter`** (`newsletter.show`), que responde 404 si el boletín no está disponible (`EnsureNewsletterIsAvailable`, en las dos rutas, antes del límite y de la validación). Las ventanas emergentes nunca salen en ella. El enlace del menú se pone a mano (*Menú público*, enlace a `/newsletter`).
 
-Pide email, nombre opcional y una casilla de consentimiento obligatoria con el texto y el enlace de los ajustes. Lleva un campo trampa (`website`) que la gente no ve: con cualquier valor en él (texto, una lista…) la petición no se valida, recibe la misma respuesta y no se envía nada. Con sesión, el email y el nombre de la cuenta ya vienen puestos. En el pie configurable toma los colores oscuros del pie y sale compacto: casilla oscura, consentimiento en letra pequeña con el enlace a la política dentro de la misma frase, correo con la etiqueta solo para lectores de pantalla (el texto «Correo electrónico» hace de marcador) y el botón al lado del campo desde `sm`, en tamaño `sm`; en una ventana, la página `/newsletter` y Ajustes de la cuenta, los de la página y el formulario completo (lo decide la ubicación que el core le da con `useSiteBlockPlacement()`, desde el core 3.78; el formulario recibe `compact` del bloque y no lee la ubicación). Cada error va bajo su campo y lo nombra (`aria-describedby`), el foco va al primero, y el resultado se anuncia y recibe el foco.
+Pide email, nombre opcional y una casilla de consentimiento obligatoria con el texto y el enlace de los ajustes. Lleva un campo trampa (`website`) que la gente no ve: con cualquier valor en él (texto, una lista…) la petición no se valida, recibe la misma respuesta y no se envía nada. Con sesión, el email de la cuenta y el nombre público ya vienen puestos. En el pie configurable toma los colores oscuros del pie y sale compacto: casilla oscura, consentimiento en letra pequeña con el enlace a la política dentro de la misma frase, correo con la etiqueta solo para lectores de pantalla (el texto «Correo electrónico» hace de marcador) y el botón al lado del campo desde `sm`, en tamaño `sm`; en una ventana, la página `/newsletter` y Ajustes de la cuenta, los de la página y el formulario completo (lo decide la ubicación que el core le da con `useSiteBlockPlacement()`, desde el core 3.78; el formulario recibe `compact` del bloque y no lee la ubicación). Cada error va bajo su campo y lo nombra (`aria-describedby`), el foco va al primero, y el resultado se anuncia y recibe el foco.
 
 `POST /newsletter` (`newsletter.store`) acepta JSON (el formulario lo envía así, sin recargar la página) y formularios normales (vuelve atrás con el mensaje). Tiene un límite por IP (5 por minuto y 20 por hora, que no cuenta mientras el boletín no está disponible) y `email.verified-if-required`: una cuenta que debe verificar su email lo hace antes. La verificación del core va en el grupo `web`, antes que las rutas, así que una cuenta sin verificar recibe su 403 incluso con el boletín no disponible. La respuesta es siempre «Revisa tu correo…», sin decir si el email ya estaba en la lista.
+
+### Qué nombre recibe el proveedor
+
+El nombre de la cuenta (`users.name`) es solo para el equipo y nunca sale hacia el proveedor:
+
+| Alta | Nombre que se envía |
+|------|---------------------|
+| Desde Ajustes de la cuenta | El nombre público. Sin él, ninguno |
+| Con la casilla del registro | El nombre público que tenga la cuenta al verificar el correo. Sin él, ninguno |
+| Con el formulario | Lo que la persona escriba. Con sesión viene puesto su nombre público, y vacío si no tiene |
+
+Lo decide `AccountSubscriberName`. Sin nombre no se manda ningún texto en su lugar, porque acabaría en el saludo de los boletines. La web solo escribe en el proveedor al dar de alta (o de nuevo de alta) una dirección: si la persona cambia después su nombre público, el proveedor conserva el que tenía. Tampoco se corrige lo que ya guarda. Quien vuelve a apuntarse con nombre público lo sustituye, y sin él se queda el anterior.
 
 ### Alta en cola
 
