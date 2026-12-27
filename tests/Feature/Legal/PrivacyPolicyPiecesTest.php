@@ -58,6 +58,9 @@ final class PrivacyPolicyPiecesTest extends PrivacyPolicyPiecesTestCase
     {
         $this->assertStringContainsString('Si se suscribe desde su cuenta o al registrarse, el nombre es su nombre público. Si no tiene, solo se envía su correo.', $this->policyPieces()->uses[0]->data);
 
+        // Only the address is needed: the name is optional
+        $this->assertSame('No. Si no nos da su correo, no recibirá el boletín.', $this->policyPieces()->uses[0]->mandatory);
+
         $account = UserModel::factory()->make(['name' => 'Ana Ejemplo Apellido', 'display_name' => 'Ana']);
         $this->assertSame('Ana', AccountSubscriberName::of($account));
         $this->assertNull(AccountSubscriberName::of($account->fill(['display_name' => null])));
