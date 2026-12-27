@@ -101,18 +101,32 @@ final class AccountNameNeverShownTest extends ModuleTestCase
     }
 
     /**
-     * Coming back is the only way an address already on the list is written again.
+     * Coming back is the only way an address already on the list is written again. The name it had there,
+     * maybe the account's, goes.
      *
      * @param  array<string, string>  $sent
      */
     #[DataProvider('publicNames')]
-    public function test_coming_back_to_the_list_sends_the_public_name_or_none(?string $publicName, array $sent): void
+    public function test_coming_back_to_the_list_leaves_the_public_name_or_none(?string $publicName, array $sent): void
     {
-        $this->mailchimp->subscribe(self::EMAIL, ['status' => 'unsubscribed']);
+        $this->mailchimp->subscribe(self::EMAIL, ['status' => 'unsubscribed', 'merge_fields' => ['FNAME' => self::ACCOUNT_NAME, 'PHONE' => '600000000']]);
 
         $this->actingAs($this->person($publicName))->postJson('/perfil/boletin')->assertOk();
 
-        $this->assertProviderGot($sent);
+        $this->assertProviderGot(['FNAME' => $sent['FNAME'] ?? '']);
+        $this->assertSame(
+            ['FNAME' => $sent['FNAME'] ?? '', 'PHONE' => '600000000'],
+            $this->mailchimp->lists[FakeMailchimp::LIST_ID][FakeMailchimp::hash(self::EMAIL)]['merge_fields'],
+        );
+    }
+
+    public function test_whoever_is_already_on_the_list_is_left_as_they_are(): void
+    {
+        $this->mailchimp->subscribe(self::EMAIL, ['status' => 'subscribed', 'merge_fields' => ['FNAME' => 'Otro']]);
+
+        $this->postJson('/newsletter', ['email' => self::EMAIL, 'name' => '', 'consent' => true, 'website' => ''])->assertOk();
+
+        $this->assertSame(['FNAME' => 'Otro'], $this->mailchimp->lists[FakeMailchimp::LIST_ID][FakeMailchimp::hash(self::EMAIL)]['merge_fields']);
     }
 
     /**

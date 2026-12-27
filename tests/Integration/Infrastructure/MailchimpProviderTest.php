@@ -76,7 +76,7 @@ final class MailchimpProviderTest extends TestCase
             && $request['merge_fields'] === ['FNAME' => 'Ana']);
     }
 
-    public function test_without_a_name_no_merge_field_is_sent(): void
+    public function test_a_new_address_without_a_name_sends_no_merge_field(): void
     {
         Http::fake([
             $this->memberUrl() => Http::sequence()
@@ -108,12 +108,51 @@ final class MailchimpProviderTest extends TestCase
                 ->push(['status' => 'pending'], 200),
         ]);
 
-        $outcome = $this->provider()->subscribe(self::EMAIL);
+        $outcome = $this->provider()->subscribe(self::EMAIL, 'Ana');
 
         $this->assertSame(SubscribeOutcome::ConfirmationRequested, $outcome);
         Http::assertSent(fn (Request $request): bool => $request->method() === 'PUT'
+            && $request->url() === $this->memberUrl()
             && $request['status'] === 'pending'
-            && $request['status_if_new'] === 'pending');
+            && $request['status_if_new'] === 'pending'
+            && $request['merge_fields'] === ['FNAME' => 'Ana']);
+    }
+
+    /**
+     * The name there may be an account name (#49). A list that requires the field takes it all the same.
+     */
+    #[DataProvider('reactivableStatuses')]
+    public function test_a_former_member_who_comes_back_without_a_name_keeps_none(string $previous): void
+    {
+        Http::fake([
+            $this->memberUrl() => Http::response(['status' => $previous], 200),
+            $this->memberUrl().'?skip_merge_validation=true' => Http::response(['status' => 'pending'], 200),
+        ]);
+
+        $outcome = $this->provider()->subscribe(self::EMAIL, '  ');
+
+        $this->assertSame(SubscribeOutcome::ConfirmationRequested, $outcome);
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'PUT'
+            && $request->url() === $this->memberUrl().'?skip_merge_validation=true'
+            && $request['status'] === 'pending'
+            && $request['merge_fields'] === ['FNAME' => '']);
+    }
+
+    public function test_nobody_is_left_out_because_the_name_could_not_be_taken_away(): void
+    {
+        Http::fake([
+            $this->memberUrl() => Http::response(['status' => 'unsubscribed'], 200),
+            $this->memberUrl().'?skip_merge_validation=true' => Http::sequence()
+                ->push(['status' => 400, 'title' => 'Invalid Resource', 'detail' => 'Your merge fields were invalid.'], 400)
+                ->push(['status' => 'pending'], 200),
+        ]);
+
+        $outcome = $this->provider()->subscribe(self::EMAIL);
+
+        $this->assertSame(SubscribeOutcome::ConfirmationRequested, $outcome);
+        Http::assertSentCount(3);
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'PUT' && ! isset($request['merge_fields']) && $request['status'] === 'pending');
+        $this->assertLoggedOnlyTheFingerprint();
     }
 
     /**

@@ -225,7 +225,9 @@ El nombre de la cuenta (`users.name`) es solo para el equipo y nunca sale hacia 
 | Con la casilla del registro | El nombre público que tenga la cuenta al verificar el correo. Sin él, ninguno |
 | Con el formulario | Lo que la persona escriba. Con sesión viene puesto su nombre público, y vacío si no tiene |
 
-Lo decide `AccountSubscriberName`. Sin nombre no se manda ningún texto en su lugar, porque acabaría en el saludo de los boletines. La web solo escribe en el proveedor al dar de alta (o de nuevo de alta) una dirección: si la persona cambia después su nombre público, el proveedor conserva el que tenía. Tampoco se corrige lo que ya guarda. Quien vuelve a apuntarse con nombre público lo sustituye, y sin él se queda el anterior.
+Lo decide `AccountSubscriberName`. Sin nombre no se manda ningún texto en su lugar, porque acabaría en el saludo de los boletines. La web solo escribe en el proveedor al dar de alta (o de nuevo de alta) una dirección: si la persona cambia después su nombre público, el proveedor conserva el que tenía. Tampoco se corrige lo que ya guarda, ni se toca a quien ya está suscrito o pendiente.
+
+Quien vuelve a apuntarse tras una baja deja en el proveedor el nombre de ahora, y si no hay ninguno se vacía el que hubiera (`FNAME`), porque podía ser el de la cuenta. Esa petición lleva `skip_merge_validation`, para que una lista con el nombre obligatorio la acepte. Si aun así el proveedor la rechaza, el alta se repite sin tocar el nombre y queda un aviso en el registro con la huella del suscriptor.
 
 ### Alta en cola
 

@@ -80,12 +80,24 @@ final readonly class MailchimpProvider implements NewsletterProviderInterface
         }
 
         $name = trim($name ?? '');
+        // A member that comes back without a name keeps none: the one there may be an account name (#49)
+        $clearsName = $name === '' && $current !== null;
 
-        if ($name !== '') {
+        if ($name !== '' || $clearsName) {
             $body['merge_fields'] = ['FNAME' => mb_substr($name, 0, 100)];
         }
 
-        $response = $this->client->send('subscribe', $hash, fn (PendingRequest $request): Response => $request->put($this->memberPath($listId, $hash), $body));
+        $response = $this->put($listId, $hash, $body, skipMergeValidation: $clearsName);
+
+        // Its documentation does not say what it makes of an empty value, so nobody is left out over it
+        if ($clearsName && $response->status() === 400 && $this->client->title($response) !== self::DELETED_FOR_GOOD) {
+            Log::warning('Newsletter: Mailchimp did not take away the name of a member that came back without one', [
+                'subscriber' => SubscriberFingerprint::forLog($hash),
+                'title' => $this->client->title($response),
+            ]);
+            unset($body['merge_fields']);
+            $response = $this->put($listId, $hash, $body, skipMergeValidation: true);
+        }
 
         if ($response->status() === 400 && $this->client->title($response) === self::DELETED_FOR_GOOD) {
             Log::info('Newsletter: an address deleted for good asked to join again; Mailchimp only takes it back through its own form', [
@@ -239,6 +251,17 @@ final readonly class MailchimpProvider implements NewsletterProviderInterface
         }
 
         return $this->listId;
+    }
+
+    /**
+     * @param  array<string, mixed>  $body
+     * @param  bool  $skipMergeValidation  takes the member although a field the list requires has no value
+     */
+    private function put(string $listId, SubscriberHash $hash, #[SensitiveParameter] array $body, bool $skipMergeValidation): Response
+    {
+        $path = $this->memberPath($listId, $hash).($skipMergeValidation ? '?skip_merge_validation=true' : '');
+
+        return $this->client->send('subscribe', $hash, static fn (PendingRequest $request): Response => $request->put($path, $body));
     }
 
     private function memberPath(string $listId, SubscriberHash $hash): string
