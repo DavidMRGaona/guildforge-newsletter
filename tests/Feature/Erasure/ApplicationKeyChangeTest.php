@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Newsletter\Tests\Feature\Erasure;
 
 use DateTimeImmutable;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Sleep;
@@ -159,18 +160,37 @@ final class ApplicationKeyChangeTest extends ModuleTestCase
         $this->assertTrue($this->erasures()->unreadable()->isEmpty());
     }
 
-    /** They may be counted as deleted at once: trying again will never tell who they were */
+    /**
+     * Whoever deleted the unreadable ones by hand says nothing of the rest, which are still there, and
+     * the other way round: each is given up apart, tried already or not.
+     */
+    public function test_the_unreadable_ones_and_the_overdue_ones_are_given_up_apart(): void
+    {
+        $lost = $this->register(self::ANA);
+        $this->changeKey(keepingTheOneBefore: false);
+        $overdue = $this->register(self::BLAS);
+        $this->mailchimp->failure = 401;
+        $this->processor()->finish($overdue);
+        $this->processor()->finish($lost);
+        PendingErasureModel::query()->whereKey($lost)->update(['last_failure' => ConnectionFailure::InvalidApiKey]);
+
+        $this->assertSame([$overdue], $this->erasures()->overdueIds());
+        $this->assertSame([$overdue => 'invalid_api_key'], $this->erasures()->giveUpOn([$lost, $overdue]));
+        $this->assertSame([$lost], $this->erasures()->unreadable()->modelKeys());
+
+        PendingErasureModel::query()->whereKey($overdue)->update(['subscriber_hash' => Crypt::encryptString(FakeMailchimp::hash(self::BLAS)), 'completed_at' => null]);
+        $this->assertSame([$lost => 'unreadable_record'], $this->erasures()->giveUpOnUnreadable([$lost, $overdue]));
+        $this->assertNull(PendingErasureModel::query()->findOrFail($overdue)->completed_at);
+    }
+
     public function test_one_that_cannot_be_read_may_be_given_up_before_it_is_tried(): void
     {
         $lost = $this->register(self::ANA);
         $this->changeKey(keepingTheOneBefore: false);
-        $readable = $this->register(self::BLAS);
 
-        $this->assertSame([$lost], $this->erasures()->mayBeGivenUp());
-        $this->assertSame([$lost => 'unreadable_record'], $this->erasures()->giveUpOn([$lost, $readable]));
-
+        $this->assertSame([], $this->erasures()->overdueIds());
+        $this->assertSame([$lost => 'unreadable_record'], $this->erasures()->giveUpOnUnreadable([$lost]));
         $this->assertNotNull(PendingErasureModel::query()->findOrFail($lost)->completed_at);
-        $this->assertNull(PendingErasureModel::query()->findOrFail($readable)->completed_at);
     }
 
     /** Between opening the dialog and confirming it the key before came back */
@@ -179,13 +199,13 @@ final class ApplicationKeyChangeTest extends ModuleTestCase
         $id = $this->register(self::ANA);
         $before = config('app.key');
         $this->changeKey(keepingTheOneBefore: false);
-        $ids = $this->erasures()->mayBeGivenUp();
+        $ids = $this->erasures()->unreadable()->modelKeys();
         $this->assertSame([$id], $ids);
 
         config(['app.previous_keys' => [$before]]);
         $this->renewEncrypter();
 
-        $this->assertSame([], $this->erasures()->giveUpOn($ids));
+        $this->assertSame([], $this->erasures()->giveUpOnUnreadable([$id]));
         $this->assertNull(PendingErasureModel::query()->findOrFail($id)->completed_at);
     }
 

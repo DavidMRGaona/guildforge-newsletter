@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Newsletter\Infrastructure\Erasure;
 
 use App\Application\Services\TimezoneServiceInterface;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
@@ -252,51 +253,88 @@ final readonly class PendingErasures
     public function unreadable(): Collection
     {
         return PendingErasureModel::query()->waiting()->orderBy('pending_since')->get()
-            ->reject(static fn (PendingErasureModel $erasure): bool => $erasure->subscriber() instanceof SubscriberHash)
+            ->reject($this->isReadable(...))
             ->values();
     }
 
     /**
-     * The overdue ones, and those that cannot be read, tried already or not.
+     * The overdue ones whose person is still known: the others are told and given up apart, since
+     * whoever deletes those by hand says nothing about these.
      *
      * @return list<string>
      */
-    public function mayBeGivenUp(): array
+    public function overdueIds(): array
     {
-        /** @var list<string> $ids */
-        $ids = $this->overdue()->pluck('id')->merge($this->unreadable()->modelKeys())->unique()->values()->all();
-
-        return $ids;
+        return $this->idsOf($this->overdue()->get()->filter($this->isReadable(...)));
     }
 
     /**
-     * The administration says they are deleted. Only the ones it was shown, and only while they may be
-     * given up: never one a passing failure would have sorted out.
+     * @return list<string>
+     */
+    public function unreadableIds(): array
+    {
+        return $this->idsOf($this->unreadable());
+    }
+
+    /**
+     * The administration says they are deleted. Only the ones it was shown, and only while they are
+     * overdue: never one a passing failure would have sorted out, nor one that cannot be read.
      *
      * @param  list<string>  $ids
      * @return array<string, string> Why each one given up was still waiting, by id
      */
     public function giveUpOn(array $ids): array
     {
-        return DB::transaction(function () use ($ids): array {
-            $reasons = [];
+        return DB::transaction(fn (): array => $this->countAsDeleted(
+            $this->overdue()->whereKey($ids)->lockForUpdate()->get()->filter($this->isReadable(...)),
+            static fn (PendingErasureModel $erasure): string => $erasure->last_failure->value ?? '',
+        ));
+    }
 
-            $waiting = PendingErasureModel::query()->waiting()->whereKey($ids)->lockForUpdate()->get();
-            $overdue = $this->overdue()->whereKey($ids)->pluck('id')->all();
+    /**
+     * Somebody deleted them by hand. Only the ones it was shown, and only while they cannot be read: with
+     * the key before back in place the site does it by itself.
+     *
+     * @param  list<string>  $ids
+     * @return array<string, string> Why each one given up was still waiting, by id
+     */
+    public function giveUpOnUnreadable(array $ids): array
+    {
+        return DB::transaction(fn (): array => $this->countAsDeleted(
+            PendingErasureModel::query()->waiting()->whereKey($ids)->lockForUpdate()->get()->reject($this->isReadable(...)),
+            static fn (): string => ConnectionFailure::UnreadableRecord->value,
+        ));
+    }
 
-            foreach ($waiting as $erasure) {
-                $readable = $erasure->subscriber() instanceof SubscriberHash;
+    /**
+     * @param  Collection<int, PendingErasureModel>  $erasures
+     * @param  Closure(PendingErasureModel): string  $reason
+     * @return array<string, string>
+     */
+    private function countAsDeleted(Collection $erasures, Closure $reason): array
+    {
+        $reasons = [];
 
-                if ($readable && ! in_array($erasure->id, $overdue, true)) {
-                    continue;
-                }
+        foreach ($erasures as $erasure) {
+            $reasons[$erasure->id] = $reason($erasure);
+            $erasure->fill(['subscriber_hash' => null, 'completed_at' => Carbon::now()])->save();
+        }
 
-                $reasons[$erasure->id] = $readable ? $erasure->last_failure->value ?? '' : ConnectionFailure::UnreadableRecord->value;
-                $erasure->fill(['subscriber_hash' => null, 'completed_at' => Carbon::now()])->save();
-            }
+        return $reasons;
+    }
 
-            return $reasons;
-        });
+    private function isReadable(PendingErasureModel $erasure): bool
+    {
+        return $erasure->subscriber() instanceof SubscriberHash;
+    }
+
+    /**
+     * @param  Collection<int, PendingErasureModel>  $erasures
+     * @return list<string>
+     */
+    private function idsOf(Collection $erasures): array
+    {
+        return array_values($erasures->map(static fn (PendingErasureModel $erasure): string => $erasure->id)->all());
     }
 
     public function forgetDone(): void

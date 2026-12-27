@@ -96,7 +96,7 @@ La lista anterior deja de mirarse en cuanto guardas la nueva. Antes de cambiarla
 Con **Reintentar ahora** la web lo intenta sin esperar a la hora siguiente. Si el motivo es la clave o la lista, arréglalas primero: la clave tiene que ser de la misma cuenta de Mailchimp.
 
 > [!WARNING]
-> **Dar por borradas** aparece cuando el fallo no se arregla solo: al momento si es la clave o la lista, o si la web ya no sabe a quién borrar, y al cabo de un día si Mailchimp no responde. Hace que la web deje de intentarlo, y no se puede deshacer. Úsalo solo si has comprobado que esas personas ya no están en Mailchimp, por ejemplo porque la cuenta ya no existe.
+> **Dar por borradas** aparece cuando el fallo no se arregla solo: al momento si es la clave o la lista, y al cabo de un día si Mailchimp no responde. Hace que la web deje de intentarlo, y no se puede deshacer. Úsalo solo si has comprobado que esas personas ya no están en Mailchimp, por ejemplo porque la cuenta ya no existe.
 
 Mientras la clave o la lista no funcionen, nadie podrá descargar una copia de sus datos. Si ya no usas Mailchimp, deshabilita el módulo cuando no quede nadie por borrar.
 
@@ -106,7 +106,7 @@ Pasa cuando cambia la clave de la aplicación. Los ajustes dicen cuántas person
 
 1. Pregunta a quien lleva el servidor si conserva la clave anterior. Si la añade como clave antigua, la web termina los borrados sola.
 2. Si no la conserva, busca en Mailchimp a quienes pidieron que se borraran sus datos o se dieron de baja de la web en esas fechas, y bórralos allí para siempre.
-3. Pulsa **Dar por borradas**.
+3. Pulsa **Ya las he borrado a mano**. Solo cuenta a esas personas: las demás que queden por borrar siguen pendientes.
 
 ### Si vas a deshabilitar o desinstalar el boletín
 

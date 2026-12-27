@@ -24,6 +24,7 @@ use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Log;
@@ -166,6 +167,8 @@ final class NewsletterSettingsPage extends Page implements HasForms
                         Callout::make(fn (): string => $this->unreadableText('heading'))
                             ->description(fn (): string => $this->unreadableText('body'))
                             ->status('danger')
+                            ->key('unreadable_erasures')
+                            ->actions([$this->deletedByHandAction()])
                             ->visible(fn (): bool => $this->unreadableErasures()->isNotEmpty())
                             ->columnSpanFull(),
                         Actions::make([
@@ -276,36 +279,66 @@ final class NewsletterSettingsPage extends Page implements HasForms
     }
 
     /**
-     * For when they can no longer be deleted by the site (the account is gone, the application key
-     * changed). It cannot be undone: the only thing that says whom to delete is forgotten.
+     * For when the site can no longer delete them (the account or the list is gone). The ones that
+     * cannot be read have their own (deletedByHandAction()).
      */
     private function giveUpErasuresAction(): Action
     {
-        return Action::make('giveUpErasures')
-            ->label(__('newsletter::messages.erasures.panel.give_up'))
+        return $this->countAsDeletedAction(
+            Action::make('giveUpErasures')
+                ->label(__('newsletter::messages.erasures.panel.give_up'))
+                ->modalHeading(fn (): string => $this->givenUpText('give_up_heading'))
+                ->modalDescription(__('newsletter::messages.erasures.panel.give_up_description')),
+            static fn (PendingErasures $erasures): array => $erasures->overdueIds(),
+            static fn (PendingErasures $erasures, array $ids): array => $erasures->giveUpOn($ids),
+        );
+    }
+
+    /**
+     * For the ones the callout tells whoever reads it to delete by hand, and only for them.
+     */
+    private function deletedByHandAction(): Action
+    {
+        return $this->countAsDeletedAction(
+            Action::make('deletedByHand')
+                ->label(fn (): string => $this->unreadableText('button'))
+                ->modalHeading(fn (): string => $this->givenUpText('unreadable_dialog_heading'))
+                ->modalDescription(fn (): string => $this->givenUpText('unreadable_dialog_description')),
+            static fn (PendingErasures $erasures): array => $erasures->unreadableIds(),
+            static fn (PendingErasures $erasures, array $ids): array => $erasures->giveUpOnUnreadable($ids),
+        );
+    }
+
+    /**
+     * It cannot be undone: the only thing that says whom to delete is forgotten. So it asks for the box,
+     * and it reaches only the ones there were when the dialog opened, which are the ones it counts.
+     *
+     * @param  Closure(PendingErasures): list<string>  $ids
+     * @param  Closure(PendingErasures, list<string>): array<string, string>  $giveUp
+     */
+    private function countAsDeletedAction(Action $action, Closure $ids, Closure $giveUp): Action
+    {
+        return $action
             ->icon('heroicon-o-check-circle')
             ->color('danger')
             ->outlined()
-            ->visible(static fn (): bool => app(PendingErasures::class)->mayBeGivenUp() !== [])
+            ->visible(static fn (): bool => $ids(app(PendingErasures::class)) !== [])
             ->requiresConfirmation()
-            // The ones there are when it opens: the dialog counts them and only they are given up
-            ->mountUsing(function (Schema $schema): void {
-                $this->erasuresToGiveUp = app(PendingErasures::class)->mayBeGivenUp();
+            ->mountUsing(function (Schema $schema) use ($ids): void {
+                $this->erasuresToGiveUp = $ids(app(PendingErasures::class));
                 $schema->fill();
             })
-            ->modalHeading(fn (): string => trans_choice('newsletter::messages.erasures.panel.give_up_heading', count($this->erasuresToGiveUp), ['count' => count($this->erasuresToGiveUp)]))
-            ->modalDescription(__('newsletter::messages.erasures.panel.give_up_description'))
-            ->modalSubmitActionLabel(__('newsletter::messages.erasures.panel.give_up'))
+            ->modalSubmitActionLabel(static fn (Action $action): string|Htmlable|null => $action->getLabel())
             ->schema([
                 Checkbox::make('confirmation')
                     ->label(__('newsletter::messages.erasures.panel.give_up_confirmation'))
                     ->accepted()
                     ->required(),
             ])
-            ->action(function (): void {
+            ->action(function () use ($giveUp): void {
                 abort_unless(self::canAccess(), 403);
 
-                $reasons = app(PendingErasures::class)->giveUpOn($this->erasuresToGiveUp);
+                $reasons = $giveUp(app(PendingErasures::class), $this->erasuresToGiveUp);
                 $this->erasuresToGiveUp = [];
 
                 if ($reasons !== []) {
@@ -321,6 +354,11 @@ final class NewsletterSettingsPage extends Page implements HasForms
                     ->success()
                     ->send();
             });
+    }
+
+    private function givenUpText(string $key): string
+    {
+        return trans_choice('newsletter::messages.erasures.panel.'.$key, count($this->erasuresToGiveUp), ['count' => count($this->erasuresToGiveUp)]);
     }
 
     private function erasures(): PendingErasuresSummary
