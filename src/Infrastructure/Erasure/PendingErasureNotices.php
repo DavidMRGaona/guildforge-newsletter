@@ -61,7 +61,7 @@ final readonly class PendingErasureNotices
             ->where('notified_at', '>', $this->timezone->toStorage($now->copy()->subDays(self::DAYS_BETWEEN_NOTICES)))
             ->exists();
 
-        if ($toldLately || ! $this->erasures->overdue()->exists()) {
+        if ($toldLately || $this->erasures->overdue()->isEmpty()) {
             return;
         }
 
@@ -73,8 +73,10 @@ final readonly class PendingErasureNotices
             return;
         }
 
-        $summary = $this->erasures->summary();
-        Notification::send($people, new ErasuresWaitingNotification($summary->waiting, $summary->lastFailure ?? ConnectionFailure::RequestFailed));
+        Notification::send($people, new ErasuresWaitingNotification(
+            $this->erasures->summary()->waiting,
+            $this->erasures->overdueReason() ?? ConnectionFailure::RequestFailed,
+        ));
 
         // Every one waiting: the notice counted them all
         PendingErasureModel::query()->waiting()->update(['notified_at' => $this->timezone->toStorage($now)]);

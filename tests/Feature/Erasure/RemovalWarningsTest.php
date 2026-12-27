@@ -56,13 +56,13 @@ final class RemovalWarningsTest extends ModuleTestCase
         ];
         yield 'uninstalled keeping its data' => [
             ModuleRemoval::UninstallKeepingData,
-            'Queda 1 persona por borrar en Mailchimp. Seguirá anotada, pero la web no volverá a intentarlo hasta que instales y habilites otra vez el módulo. Si no piensas hacerlo, cancela, habilítalo y espera a que no quede nadie.',
-            'Quedan 3 personas por borrar en Mailchimp. Seguirán anotadas, pero la web no volverá a intentarlo hasta que instales y habilites otra vez el módulo. Si no piensas hacerlo, cancela, habilítalo y espera a que no quede nadie.',
+            'Queda 1 persona por borrar en Mailchimp. Seguirá anotada, pero la web no volverá a intentarlo hasta que instales y habilites otra vez el módulo. Si no piensas hacerlo, cancela, habilítalo y mira en Sistema, Configuración, Boletín qué falta para borrarla.',
+            'Quedan 3 personas por borrar en Mailchimp. Seguirán anotadas, pero la web no volverá a intentarlo hasta que instales y habilites otra vez el módulo. Si no piensas hacerlo, cancela, habilítalo y mira en Sistema, Configuración, Boletín qué falta para borrarlas.',
         ];
         yield 'uninstalled deleting its data' => [
             ModuleRemoval::UninstallDeletingData,
-            'Queda 1 persona por borrar en Mailchimp. Si borras los datos del módulo, la web dejará de saber quién es y ya no podrá borrarla. Para evitarlo, cancela, habilita el módulo y espera a que no quede nadie. Si ya no usas Mailchimp, borra allí la audiencia entera.',
-            'Quedan 3 personas por borrar en Mailchimp. Si borras los datos del módulo, la web dejará de saber quiénes son y ya no podrá borrarlas. Para evitarlo, cancela, habilita el módulo y espera a que no quede nadie. Si ya no usas Mailchimp, borra allí la audiencia entera.',
+            'Queda 1 persona por borrar en Mailchimp. Si borras los datos del módulo, se pierde esa anotación y la web ya no volverá a intentarlo. Para evitarlo, cancela, habilita el módulo y mira en Sistema, Configuración, Boletín qué falta para borrarla. Si ya no usas Mailchimp, borra allí todas las audiencias que hayas usado con la web.',
+            'Quedan 3 personas por borrar en Mailchimp. Si borras los datos del módulo, se pierden esas anotaciones y la web ya no volverá a intentarlo. Para evitarlo, cancela, habilita el módulo y mira en Sistema, Configuración, Boletín qué falta para borrarlas. Si ya no usas Mailchimp, borra allí todas las audiencias que hayas usado con la web.',
         ];
     }
 

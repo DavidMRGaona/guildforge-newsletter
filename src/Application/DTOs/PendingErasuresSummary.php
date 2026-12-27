@@ -14,9 +14,8 @@ final readonly class PendingErasuresSummary
 {
     public function __construct(
         public int $waiting,
-        /** Of those, the ones that will not be sorted out by themselves */
-        public int $overdue,
         public ?DateTimeInterface $since,
+        /** Of the ones whose person is still known: the panel tells the others apart */
         public ?ConnectionFailure $lastFailure,
     ) {}
 }

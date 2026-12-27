@@ -476,14 +476,14 @@ final class NewsletterSettingsPageTest extends ModuleTestCase
         Livewire::test(NewsletterSettingsPage::class)
             ->assertSee('Quedan 2 personas por borrar en Mailchimp')
             ->assertSee('Hay 1 persona que la web no puede borrar ahora')
-            ->assertSee('es alguien cuyos datos se borraron de la web el 12/12/2026. Identificador de la audiencia: '.self::LIST.'. Después, pulsa "Ya la he borrado a mano".')
+            ->assertSee('Sus datos se borraron de la web el 12/12/2026. Identificador de la audiencia: '.self::LIST.'. La ayuda de esta página explica cómo buscarla. No pulses "Ya la he borrado a mano" sin haberla encontrado.')
             ->assertDontSee('Dar por borradas');
 
         PendingErasureModel::query()->whereKey($second)->update(['subscriber_hash' => null, 'list_id' => 'zz99yy88xx']);
 
         Livewire::test(NewsletterSettingsPage::class)
             ->assertSee('Hay 2 personas que la web no puede borrar ahora')
-            ->assertSee('son personas cuyos datos se borraron de la web desde el 12/12/2026. Identificador de la audiencia: '.self::LIST.', zz99yy88xx. Después, pulsa "Ya las he borrado a mano".');
+            ->assertSee('Sus datos se borraron de la web entre el 12/12/2026 y el 14/12/2026. Identificador de la audiencia: '.self::LIST.', zz99yy88xx. La ayuda de esta página explica cómo buscarlas. No pulses "Ya las he borrado a mano" sin haberlas encontrado a todas.');
     }
 
     /** Whoever deleted by hand the unreadable ones must not lose the others, which are still in Mailchimp */

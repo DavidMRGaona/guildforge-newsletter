@@ -14,8 +14,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Newsletter\Application\DTOs\PendingErasuresSummary;
 use Modules\Newsletter\Application\DTOs\RegisteredErasure;
+use Modules\Newsletter\Application\Services\NewsletterSettingsRepositoryInterface;
 use Modules\Newsletter\Domain\Enums\ConnectionFailure;
 use Modules\Newsletter\Domain\Enums\ErasureRegistration;
+use Modules\Newsletter\Domain\Exceptions\NewsletterSettingsUnreadableException;
+use Modules\Newsletter\Domain\ValueObjects\MailchimpApiKey;
 use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
 use Modules\Newsletter\Infrastructure\Persistence\Eloquent\Models\PendingErasureModel;
 use Modules\Newsletter\Infrastructure\Support\SubscriberFingerprint;
@@ -52,6 +55,7 @@ final readonly class PendingErasures
 
     public function __construct(
         private TimezoneServiceInterface $timezone,
+        private NewsletterSettingsRepositoryInterface $settings,
     ) {}
 
     /**
@@ -220,28 +224,83 @@ final readonly class PendingErasures
     }
 
     /**
-     * Those only somebody can sort out (the key, the list), and those that failed for a day.
+     * Those only somebody can sort out (the key, the list, one that cannot be read), and those that
+     * failed for a day.
      *
-     * @return Builder<PendingErasureModel>
+     * @return Collection<int, PendingErasureModel>
      */
-    public function overdue(): Builder
+    public function overdue(): Collection
     {
-        return PendingErasureModel::query()->waiting()->whereNotNull('last_failure')
-            ->where(fn (Builder $query): Builder => $query
-                ->whereIn('last_failure', self::NEEDS_SOMEBODY)
-                ->orWhere('pending_since', '<=', $this->stored(Carbon::now()->subHours(self::HOURS_BEFORE_OVERDUE))));
+        return $this->overdueAmong(PendingErasureModel::query()->waiting()->orderBy('pending_since')->get());
+    }
+
+    /**
+     * Why the last one tried among the overdue ones still waits.
+     */
+    public function overdueReason(): ?ConnectionFailure
+    {
+        $configured = $this->isConfigured();
+        $latest = $this->overdue()->sortByDesc('last_attempt_at')->first();
+
+        return $latest instanceof PendingErasureModel ? $this->failureOf($latest, $configured) : null;
     }
 
     public function summary(): PendingErasuresSummary
     {
-        $latest = PendingErasureModel::query()->waiting()->whereNotNull('last_failure')->orderByDesc('last_attempt_at')->first();
+        $waiting = PendingErasureModel::query()->waiting()->orderBy('pending_since')->get();
+        $configured = $this->isConfigured();
+        $latest = $waiting->filter($this->isReadable(...))->sortByDesc('last_attempt_at')
+            ->first(fn (PendingErasureModel $erasure): bool => $this->failureOf($erasure, $configured) instanceof ConnectionFailure);
 
         return new PendingErasuresSummary(
-            waiting: PendingErasureModel::query()->waiting()->count(),
-            overdue: $this->overdue()->count(),
-            since: PendingErasureModel::query()->waiting()->orderBy('pending_since')->first()?->pending_since,
+            waiting: $waiting->count(),
+            since: $waiting->first()?->pending_since,
             lastFailure: $latest?->last_failure,
         );
+    }
+
+    /**
+     * @param  Collection<int, PendingErasureModel>  $waiting
+     * @return Collection<int, PendingErasureModel>
+     */
+    private function overdueAmong(Collection $waiting): Collection
+    {
+        $configured = $this->isConfigured();
+        $longAgo = Carbon::now()->subHours(self::HOURS_BEFORE_OVERDUE);
+
+        return $waiting->filter(function (PendingErasureModel $erasure) use ($configured, $longAgo): bool {
+            $failure = $this->failureOf($erasure, $configured);
+
+            return $failure instanceof ConnectionFailure
+                && (in_array($failure, self::NEEDS_SOMEBODY, true) || $erasure->pending_since <= $longAgo);
+        })->values();
+    }
+
+    /**
+     * Why it waits as things are now. What was written down may no longer hold: the application key before
+     * is back, so it can be read again, and so can the key of the provider. Then nothing is known against
+     * it until it is tried again, and the hourly command does it by itself.
+     */
+    private function failureOf(PendingErasureModel $erasure, bool $configured): ?ConnectionFailure
+    {
+        if (! $this->isReadable($erasure)) {
+            return ConnectionFailure::UnreadableRecord;
+        }
+
+        return match ($erasure->last_failure) {
+            ConnectionFailure::UnreadableRecord => null,
+            ConnectionFailure::NotConfigured => $configured ? null : ConnectionFailure::NotConfigured,
+            default => $erasure->last_failure,
+        };
+    }
+
+    private function isConfigured(): bool
+    {
+        try {
+            return $this->settings->current()->apiKey instanceof MailchimpApiKey;
+        } catch (NewsletterSettingsUnreadableException) {
+            return false;
+        }
     }
 
     /**
@@ -265,7 +324,7 @@ final readonly class PendingErasures
      */
     public function overdueIds(): array
     {
-        return $this->idsOf($this->overdue()->get()->filter($this->isReadable(...)));
+        return $this->idsOf($this->overdue()->filter($this->isReadable(...)));
     }
 
     /**
@@ -286,7 +345,7 @@ final readonly class PendingErasures
     public function giveUpOn(array $ids): array
     {
         return DB::transaction(fn (): array => $this->countAsDeleted(
-            $this->overdue()->whereKey($ids)->lockForUpdate()->get()->filter($this->isReadable(...)),
+            $this->overdueAmong(PendingErasureModel::query()->waiting()->whereKey($ids)->lockForUpdate()->get())->filter($this->isReadable(...)),
             static fn (PendingErasureModel $erasure): string => $erasure->last_failure->value ?? '',
         ));
     }

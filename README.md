@@ -17,7 +17,7 @@ La web no guarda suscriptores: cada alta va a una lista (audiencia) de Mailchimp
 
 ## Requisitos
 
-- GuildForge core `^3.128.0`
+- GuildForge core `^3.132.0`
 - PHP >= 8.5, Laravel >= 13, Filament 5
 - Una cuenta de Mailchimp con una audiencia y una clave de API
 - El planificador (`schedule:run` cada minuto) y un worker de colas en marcha: las altas, las bajas y los avisos van en cola, y la comprobación de la conexión la lanza el planificador
@@ -194,14 +194,15 @@ El orden se decide en milisegundos con lo que guarda la fila: cuándo se pidió 
 
 Se acepta que, si `CheckErasedSubscriberJob` se pierde (por ejemplo, al vaciar la cola a mano), nadie pregunte: nada en la web sabe que esa persona volvió.
 
-**Avisos y panel.** A quien configura el boletín se le avisa (categoría obligatoria `newsletter.erasures-waiting`) al momento si la clave o la lista no valen, a las 24 horas si Mailchimp no responde y, después, cada semana mientras quede alguien. Los ajustes dicen cuántas personas quedan y por qué, con **Reintentar ahora** y **Dar por borradas**. Este último aparece solo cuando ya toca avisar, dice a cuántas alcanza, actúa solo sobre las que había al abrir el diálogo y pide confirmarlo con una casilla. En el registro quedan sus ids, el motivo de cada una y quién lo hizo.
+**Avisos y panel.** A quien configura el boletín se le avisa (categoría obligatoria `newsletter.erasures-waiting`) al momento si la clave o la lista no valen, a las 24 horas si Mailchimp no responde y, después, cada semana mientras quede alguien. Los ajustes dicen cuántas personas quedan y por qué, con **Reintentar ahora** y **Dar por borradas**. Este último aparece solo cuando ya toca avisar, deja fuera los fallos que la clave anterior de la aplicación ya ha resuelto (se repiten solos en la pasada siguiente), dice a cuántas alcanza, actúa solo sobre las que había al abrir el diálogo y pide confirmarlo con una casilla. En el registro quedan sus ids, el motivo de cada una y quién lo hizo.
 
 **Al deshabilitar o desinstalar.** `warningsBeforeRemoval()` (core#1379, core ≥ 3.132) dice cuántos pendientes hay y qué pasa con ellos, sin impedir nada: con el módulo deshabilitado esperan, si se desinstala conservando los datos esperan hasta instalarlo y habilitarlo otra vez, y si se desinstala borrándolos se pierden. En ese último caso el core exige una casilla. El core pregunta sin registrar ni arrancar el proveedor, así que solo se usan la tabla y las traducciones. Si no se pueden contar, falla, y el core dice que no se ha podido comprobar.
 
 **Si cambia `APP_KEY`.** El MD5 cifrado y la huella dependen de esa clave.
 
 - **Con la anterior en `APP_PREVIOUS_KEYS`** no se pierde nada: el MD5 se descifra con ella y las filas se buscan por la huella de cada clave (`SubscriberFingerprint::everyOneOf()`). El candado va siempre con la clave actual. Conviene dejarla ahí al menos 30 días y mientras quede algún pendiente.
-- **Sin ella**, los pendientes anteriores no se pueden leer (`PendingErasures::unreadable()`). Los ajustes dicen cuántos son, desde qué día y de qué audiencia, para buscarlos a mano en Mailchimp. Tienen su propio botón, **Ya las he borrado a mano**, con la misma casilla y el mismo registro. **Dar por borradas** los deja fuera, y al revés: quien borra a mano los ilegibles no dice nada de los demás. Si la clave aparece y se añade, se terminan solos. Las huellas anteriores tampoco se reconocen, así que un alta que estuviera en cola podría volver a apuntar a alguien ya borrado.
+- **Sin ella**, los pendientes anteriores no se pueden leer (`PendingErasures::unreadable()`). Los ajustes dicen cuántos son, entre qué días y de qué audiencia, para buscarlos a mano en Mailchimp. Se avisa de ellos sin esperar a un intento fallido. Tienen su propio botón, **Ya las he borrado a mano**, con la misma casilla y el mismo registro. **Dar por borradas** los deja fuera, y al revés: quien borra a mano los ilegibles no dice nada de los demás. Si la clave aparece y se añade, se terminan solos. Las altas que estuvieran en cola van cifradas y fallan sin llamar a Mailchimp.
+- **Riesgo aceptado sin la anterior.** Las huellas de los borrados hechos tampoco se reconocen. Si alguien marcó la casilla del registro, se borró después su dirección sin borrar la cuenta y verifica el email tras el cambio de clave, dentro de los 30 días que dura la marca, se pide el alta. Mailchimp la rechaza si la dirección se borró allí para siempre. Si no, le manda el correo de confirmación, así que nadie entra en la lista sin confirmarlo.
 
 **Volver a suscribirse.** Mailchimp no deja volver por la API a una dirección borrada para siempre: solo desde su propio formulario. La web no puede decírselo a nadie sin revelar que se borró, así que ofrece ese formulario a todo el que pide el alta. Su dirección la guarda la comprobación de la conexión (`signup_url`). Ese rechazo no cuenta como un fallo de Mailchimp.
 

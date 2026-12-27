@@ -102,19 +102,28 @@ Mientras la clave o la lista no funcionen, nadie podrá descargar una copia de s
 
 ### Si la web ya no sabe a quién borrar
 
-Pasa cuando cambia la clave de la aplicación. Los ajustes dicen cuántas personas son, desde qué día y en qué audiencia estaban, pero no quiénes son: esa información estaba cifrada con la clave anterior.
+Pasa cuando cambia la clave de la aplicación. Los ajustes dicen cuántas personas son, qué días se borraron sus datos de la web y en qué audiencia estaban. Quiénes son ya no pueden decirlo, porque estaba cifrado con la clave anterior.
 
-1. Pregunta a quien lleva el servidor si conserva la clave anterior. Si la añade como clave antigua, la web termina los borrados sola.
-2. Si no la conserva, busca en Mailchimp a quienes pidieron que se borraran sus datos o se dieron de baja de la web en esas fechas, y bórralos allí para siempre.
-3. Pulsa **Ya las he borrado a mano**. Solo cuenta a esas personas: las demás que queden por borrar siguen pendientes.
+1. Pregunta a quien lleva el servidor si conserva la clave anterior. Si la añade como clave antigua, la web lo intenta otra vez cada hora y no tienes que hacer nada más.
+2. Si no la conserva, hay que buscarlas. Estas pistas ayudan, aunque ninguna es segura por sí sola:
+   - **Las peticiones de borrado que haya recibido la asociación.** Mira también las de un mes antes, porque desde que alguien se da de baja hasta que se borran sus datos pueden pasar hasta 30 días.
+   - **La página Personas → Datos personales**, que solo ve la administración. Dice qué días se borraron allí datos de alguien y quién lo hizo, por si lo recuerda.
+   - **Los contactos de esa audiencia que no tienen cuenta en la web.** Entre ellos puede haber cuentas borradas por falta de uso, que nadie pidió borrar. Pero también hay quien se suscribió sin tener cuenta, así que no borres a nadie solo por eso.
+3. Cuando sepas quién es una de ellas, bórrala en Mailchimp para siempre. Archivarla no basta.
+4. Cuando las hayas borrado a todas, pulsa **Ya las he borrado a mano**. Las demás que queden por borrar siguen pendientes.
+
+> [!WARNING]
+> Si no consigues saber quiénes son, no pulses el botón. Seguirán pendientes y la web podrá borrarlas si aparece la clave anterior. Tampoco borres la audiencia entera, porque perderías a todos los suscriptores. Eso solo sirve si ya no usas Mailchimp.
 
 ### Si vas a deshabilitar o desinstalar el boletín
 
-Antes, comprueba que no quede nadie por borrar. Si queda alguien, la web te lo dice al hacerlo, con cuántas personas son:
+Antes, mira en los ajustes del boletín si queda alguien por borrar y qué falta para conseguirlo. Si queda alguien, la web te lo dice al hacerlo, con cuántas personas son:
 
 - **Al deshabilitarlo**, siguen anotadas, pero no se borran ni te llega ningún aviso hasta que lo habilites de nuevo.
 - **Al desinstalarlo conservando sus datos**, pasa lo mismo hasta que lo instales y lo habilites otra vez.
-- **Al desinstalarlo borrando sus datos**, la web deja de saber quiénes son y ya no puede borrarlas. Tendrás que hacerlo a mano en Mailchimp, o borrar allí la audiencia entera si ya no la usas.
+- **Al desinstalarlo borrando sus datos**, esas anotaciones se pierden y la web ya no vuelve a intentarlo.
+
+Si ya no usas Mailchimp, borra allí todas las audiencias que hayas usado con la web, no solo la última: puede quedar alguien por borrar en una anterior.
 
 ## Si algo no sale bien
 

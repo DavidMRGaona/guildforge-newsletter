@@ -23,6 +23,7 @@ use Modules\Newsletter\Infrastructure\Support\SubscriberLock;
 use Modules\Newsletter\Tests\Support\ChangesApplicationKey;
 use Modules\Newsletter\Tests\Support\ConfiguresNewsletter;
 use Modules\Newsletter\Tests\Support\FakeMailchimp;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\Modules\ModuleTestCase;
 
 /**
@@ -207,6 +208,79 @@ final class ApplicationKeyChangeTest extends ModuleTestCase
 
         $this->assertSame([], $this->erasures()->giveUpOnUnreadable([$id]));
         $this->assertNull(PendingErasureModel::query()->findOrFail($id)->completed_at);
+    }
+
+    /**
+     * @return iterable<string, array{bool, ConnectionFailure}>
+     */
+    public static function runsWhileTheKeyWasMissing(): iterable
+    {
+        yield 'the key of Mailchimp was written again' => [true, ConnectionFailure::UnreadableRecord];
+        yield 'the key of Mailchimp could not be read either' => [false, ConnectionFailure::NotConfigured];
+    }
+
+    /**
+     * The hourly run failed because the key before was missing. Once it is back the site does it by itself
+     * on the next one: until then nobody is offered to count them as deleted, however long they waited.
+     */
+    #[DataProvider('runsWhileTheKeyWasMissing')]
+    public function test_a_failure_the_key_before_puts_right_is_not_held_against_them(bool $mailchimpWrittenAgain, ConnectionFailure $failure): void
+    {
+        $id = $this->register(self::ANA);
+        $before = config('app.key');
+        $this->changeApplicationKey(keepingTheOneBefore: false);
+        if ($mailchimpWrittenAgain) {
+            $this->configureNewsletter();
+        }
+        $this->processor()->finishAll();
+        $this->assertSame($failure, PendingErasureModel::query()->findOrFail($id)->last_failure);
+        $this->assertSame([$id], $this->erasures()->unreadableIds());
+
+        if ($mailchimpWrittenAgain) {
+            config(['app.previous_keys' => [$before]]);
+        } else {
+            config(['app.previous_keys' => [config('app.key')], 'app.key' => $before]);
+        }
+        $this->renewEncrypter();
+        $this->travel(2)->days();
+
+        $this->assertSame([], $this->erasures()->unreadableIds());
+        $this->assertSame([], $this->erasures()->overdueIds());
+        $this->assertSame([], $this->erasures()->giveUpOn([$id]));
+        $this->assertSame([], $this->erasures()->giveUpOnUnreadable([$id]));
+        $this->assertNull($this->erasures()->summary()->lastFailure);
+        $this->assertTrue($this->erasures()->overdue()->isEmpty());
+
+        $this->assertSame(0, $this->processor()->finishAll());
+        $this->assertFalse($this->mailchimp->has(self::ANA));
+    }
+
+    /** With no key of Mailchimp saved it does need somebody, readable or not */
+    public function test_one_that_waits_for_settings_still_missing_stays_overdue(): void
+    {
+        $id = $this->register(self::ANA);
+        DB::table('settings')->where('key', 'module_settings:newsletter')->delete();
+        $this->processor()->finishAll();
+
+        $this->assertSame([$id], $this->erasures()->overdueIds());
+        $this->assertSame(ConnectionFailure::NotConfigured, $this->erasures()->summary()->lastFailure);
+    }
+
+    /** The reason of the others: the callout says already what happens to these */
+    public function test_the_last_failure_is_never_the_one_of_those_that_cannot_be_read(): void
+    {
+        $this->register(self::ANA);
+        $this->changeKey(keepingTheOneBefore: false);
+        $this->processor()->finishAll();
+        $this->assertNull($this->erasures()->summary()->lastFailure);
+
+        $overdue = $this->register(self::BLAS);
+        $this->mailchimp->failure = 401;
+        $this->processor()->finish($overdue);
+        $this->travel(1)->hours();
+        $this->processor()->finishAll();
+
+        $this->assertSame(ConnectionFailure::InvalidApiKey, $this->erasures()->summary()->lastFailure);
     }
 
     public function test_one_broken_by_hand_is_not_read_either(): void

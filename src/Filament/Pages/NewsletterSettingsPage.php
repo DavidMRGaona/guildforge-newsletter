@@ -375,16 +375,20 @@ final class NewsletterSettingsPage extends Page implements HasForms
     }
 
     /**
-     * How many, since when and on which lists: all that is left to look for them by hand.
+     * How many, between which days and on which lists: all that is left to look for them by hand.
      */
     private function unreadableText(string $part): string
     {
         $erasures = $this->unreadableErasures();
-        $oldest = $erasures->first()?->pending_since;
+        $timezone = app(TimezoneServiceInterface::class);
+        $days = $erasures->map(static fn (PendingErasureModel $erasure): string => $timezone->format($erasure->pending_since, 'd/m/Y'))->unique();
 
         return trans_choice('newsletter::messages.erasures.panel.unreadable_'.$part, $erasures->count(), [
             'count' => $erasures->count(),
-            'date' => $oldest instanceof DateTimeInterface ? app(TimezoneServiceInterface::class)->format($oldest, 'd/m/Y') : '',
+            'when' => __('newsletter::messages.erasures.panel.unreadable_'.($days->count() > 1 ? 'between' : 'on'), [
+                'from' => (string) $days->first(),
+                'until' => (string) $days->last(),
+            ]),
             'lists' => $erasures->pluck('list_id')->unique()->implode(', '),
         ]);
     }
