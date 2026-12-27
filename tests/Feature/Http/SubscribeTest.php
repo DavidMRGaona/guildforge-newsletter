@@ -54,7 +54,7 @@ final class SubscribeTest extends ModuleTestCase
 
     public function test_the_page_fills_in_the_address_of_whoever_is_signed_in(): void
     {
-        $user = UserModel::factory()->create(['name' => 'Ana Ejemplo', 'email' => 'ana@example.com']);
+        $user = UserModel::factory()->create(['name' => 'Ana Ejemplo Apellido', 'display_name' => 'Ana Ejemplo', 'email' => 'ana@example.com']);
 
         $this->actingAs($user)->get('/newsletter')
             ->assertOk()

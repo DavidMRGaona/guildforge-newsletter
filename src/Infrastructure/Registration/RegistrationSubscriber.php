@@ -15,6 +15,7 @@ use Modules\Newsletter\Domain\Enums\SubscriptionPlacement;
 use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
 use Modules\Newsletter\Infrastructure\Analytics\NewsletterUsageEvents;
 use Modules\Newsletter\Infrastructure\Erasure\PendingErasures;
+use Modules\Newsletter\Infrastructure\Support\AccountSubscriberName;
 
 /**
  * Asks to join the list for an account that ticked the box on registering, once its address is
@@ -89,7 +90,7 @@ final readonly class RegistrationSubscriber
             return false;
         }
 
-        $this->subscriptions->request($account->email, $account->name);
+        $this->subscriptions->request($account->email, AccountSubscriberName::of($account));
 
         return true;
     }

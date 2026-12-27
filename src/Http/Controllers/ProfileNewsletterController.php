@@ -10,6 +10,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Modules\Newsletter\Application\Services\ProfileNewsletterServiceInterface;
 use Modules\Newsletter\Domain\Enums\ProfileNewsletterState;
+use Modules\Newsletter\Infrastructure\Support\AccountSubscriberName;
 
 /**
  * The «Boletín» section of the profile: where the account's address stands and joining or leaving
@@ -33,7 +34,7 @@ final readonly class ProfileNewsletterController
     {
         $user = $this->account($request);
 
-        return $this->answer($this->newsletter->subscribe((string) $user->getKey(), $user->email, $user->name));
+        return $this->answer($this->newsletter->subscribe((string) $user->getKey(), $user->email, AccountSubscriberName::of($user)));
     }
 
     public function unsubscribe(Request $request): JsonResponse

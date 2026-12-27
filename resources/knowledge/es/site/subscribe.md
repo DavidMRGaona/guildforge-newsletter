@@ -28,7 +28,7 @@ Desde el formulario:
 2. Marca la casilla del consentimiento. Es obligatoria: sin ella no se envía.
 3. Pulsa **Suscribirme**.
 
-Te aparece el mensaje "Revisa tu correo". Si tienes la sesión iniciada, el correo y el nombre de tu cuenta ya vienen puestos.
+Te aparece el mensaje "Revisa tu correo". Si tienes la sesión iniciada, el correo de tu cuenta y tu nombre público ya vienen puestos.
 
 [[action:newsletter.show|Ir a la página del boletín]]
 
@@ -71,7 +71,9 @@ Siempre se usa el correo de tu cuenta, nunca otro.
 
 ## Qué datos se guardan
 
-{{site_name}} no guarda a los suscriptores: tu correo y tu nombre van directos a la lista de Mailchimp, que es quien manda los correos. La web no apunta tu correo en ninguna lista propia ni en sus registros. Si marcaste la casilla al crear tu cuenta, solo recuerda que la marcaste, sin tu correo, hasta que lo verificas o pasan 30 días.
+{{site_name}} no guarda a los suscriptores: tu correo y tu nombre van directos a la lista de Mailchimp, que es quien manda los correos. Si te apuntas desde tu cuenta o al crearla, el nombre es tu **nombre público**, nunca el nombre de tu cuenta. Si no tienes nombre público, solo se envía tu correo. Si más adelante lo cambias, Mailchimp conserva el que tenía.
+
+La web no apunta tu correo en ninguna lista propia ni en sus registros. Si marcaste la casilla al crear tu cuenta, solo recuerda que la marcaste, sin tu correo, hasta que lo verificas o pasan 30 días.
 
 Mailchimp anota además desde qué IP te apuntaste, tu ubicación aproximada y qué correos abres. Todo eso sale en la copia de tus datos.
 

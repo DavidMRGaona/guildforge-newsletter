@@ -150,7 +150,9 @@ final class FakeMailchimp
             ($this->duringSignup)();
         }
 
-        $this->subscribe((string) $request['email_address'], ['status' => 'pending'], $listId);
+        // Fields that are not sent stay as they were
+        $fields = [...($this->lists[$listId][$hash]['merge_fields'] ?? []), ...($request->data()['merge_fields'] ?? [])];
+        $this->subscribe((string) $request['email_address'], ['status' => 'pending', 'merge_fields' => $fields], $listId);
 
         return Http::response(['status' => 'pending']);
     }

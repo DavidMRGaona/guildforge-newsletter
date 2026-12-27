@@ -404,7 +404,7 @@ final class SubscribeOnceVerifiedTest extends ModuleTestCase
 
     private function account(string $email = 'ana@example.com'): UserModel
     {
-        return UserModel::factory()->unverified()->create(['email' => $email, 'name' => 'Ana Ejemplo']);
+        return UserModel::factory()->unverified()->create(['email' => $email, 'name' => 'Ana Ejemplo Apellido', 'display_name' => 'Ana Ejemplo']);
     }
 
     private function submit(UserModel $user, bool $ticked): void

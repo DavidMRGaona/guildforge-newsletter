@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace Modules\Newsletter\Http;
 
+use App\Infrastructure\Persistence\Eloquent\Models\UserModel;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Modules\Newsletter\Application\Services\NewsletterSettingsRepositoryInterface;
+use Modules\Newsletter\Infrastructure\Support\AccountSubscriberName;
 
 /**
  * What the subscription form needs in the browser, the same for the footer, a popup and the
- * /newsletter page. Someone signed in finds their own address and name already filled in.
+ * /newsletter page. Someone signed in finds their own address and public name already
+ * filled in, never the account name: what the form holds goes to the provider (#49).
  */
 final readonly class SubscribeFormProps
 {
@@ -25,6 +28,7 @@ final readonly class SubscribeFormProps
     public function for(?Authenticatable $user, ?string $intro = null, ?string $buttonLabel = null, bool $showName = true): array
     {
         $settings = $this->settings->get();
+        $publicName = $user instanceof UserModel ? AccountSubscriberName::of($user) : null;
 
         return [
             'action' => route('newsletter.store', absolute: false),
@@ -35,7 +39,7 @@ final readonly class SubscribeFormProps
             'privacyUrl' => $this->text($settings->privacyUrl),
             'signupUrl' => $settings->signupUrl,
             'email' => $this->text(data_get($user, 'email')),
-            'name' => $showName ? $this->text(mb_substr((string) data_get($user, 'name'), 0, self::NAME_MAX_LENGTH)) : null,
+            'name' => $showName ? $this->text(mb_substr((string) $publicName, 0, self::NAME_MAX_LENGTH)) : null,
         ];
     }
 
