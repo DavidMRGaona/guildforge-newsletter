@@ -56,12 +56,19 @@ final readonly class PendingErasureNotices
 
     private function tell(): void
     {
-        $now = Carbon::now();
-        $toldLately = PendingErasureModel::query()->waiting()
-            ->where('notified_at', '>', $this->timezone->toStorage($now->copy()->subDays(self::DAYS_BETWEEN_NOTICES)))
-            ->exists();
+        $waiting = $this->erasures->waiting();
+        $reason = $waiting->reasonToTell();
 
-        if ($toldLately || ! $this->erasures->overdue()->exists()) {
+        if (! $reason instanceof ConnectionFailure) {
+            return;
+        }
+
+        $now = Carbon::now();
+        $lately = $now->copy()->subDays(self::DAYS_BETWEEN_NOTICES);
+        // A notice of the ones that cannot be read says nothing of the others: theirs does not wait for it
+        $told = $reason === ConnectionFailure::UnreadableRecord ? $waiting->all : $waiting->readable;
+
+        if ($told->contains(static fn (PendingErasureModel $erasure): bool => $erasure->notified_at !== null && $erasure->notified_at > $lately)) {
             return;
         }
 
@@ -73,10 +80,10 @@ final readonly class PendingErasureNotices
             return;
         }
 
-        $summary = $this->erasures->summary();
-        Notification::send($people, new ErasuresWaitingNotification($summary->waiting, $summary->lastFailure ?? ConnectionFailure::RequestFailed));
+        Notification::send($people, new ErasuresWaitingNotification($waiting->all->count(), $reason));
 
-        // Every one waiting: the notice counted them all
-        PendingErasureModel::query()->waiting()->update(['notified_at' => $this->timezone->toStorage($now)]);
+        // The ones it speaks of. The settings it leads to show the unreadable ones too, so then all of them
+        $spokenOf = $reason === ConnectionFailure::UnreadableRecord ? $waiting->unreadable : $waiting->all;
+        PendingErasureModel::query()->waiting()->whereKey($spokenOf->modelKeys())->update(['notified_at' => $this->timezone->toStorage($now)]);
     }
 }

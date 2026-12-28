@@ -5,15 +5,18 @@ declare(strict_types=1);
 namespace Modules\Newsletter\Infrastructure\Erasure;
 
 use App\Application\Services\TimezoneServiceInterface;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Modules\Newsletter\Application\DTOs\PendingErasuresSummary;
 use Modules\Newsletter\Application\DTOs\RegisteredErasure;
+use Modules\Newsletter\Application\Services\NewsletterSettingsRepositoryInterface;
 use Modules\Newsletter\Domain\Enums\ConnectionFailure;
 use Modules\Newsletter\Domain\Enums\ErasureRegistration;
+use Modules\Newsletter\Domain\ValueObjects\MailchimpApiKey;
 use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
 use Modules\Newsletter\Infrastructure\Persistence\Eloquent\Models\PendingErasureModel;
 use Modules\Newsletter\Infrastructure\Support\SubscriberFingerprint;
@@ -37,19 +40,12 @@ final readonly class PendingErasures
     /** Hours without success from which somebody is told, when it might still pass by itself */
     public const int HOURS_BEFORE_OVERDUE = 24;
 
-    /** Failures that will not pass by themselves */
-    private const array NEEDS_SOMEBODY = [
-        ConnectionFailure::InvalidApiKey,
-        ConnectionFailure::ListNotFound,
-        ConnectionFailure::NotConfigured,
-        ConnectionFailure::UnreadableRecord,
-    ];
-
     /** Times to write the row again when the cleaning takes it away in between */
     private const int REGISTER_TRIES = 3;
 
     public function __construct(
         private TimezoneServiceInterface $timezone,
+        private NewsletterSettingsRepositoryInterface $settings,
     ) {}
 
     /**
@@ -72,6 +68,12 @@ final readonly class PendingErasures
     private function writeDown(string $listId, SubscriberHash $subscriber, int $askedMs): PendingErasureModel|string
     {
         for ($try = 0; $try < self::REGISTER_TRIES; $try++) {
+            $signedBefore = $this->signedWithAKeyBefore($listId, $subscriber);
+
+            if ($signedBefore instanceof PendingErasureModel) {
+                return $signedBefore;
+            }
+
             $id = (string) Str::uuid7();
             $written = PendingErasureModel::query()->insertOrIgnore([
                 'id' => $id,
@@ -86,7 +88,7 @@ final readonly class PendingErasures
                 return $id;
             }
 
-            $erasure = $this->of($listId, $subscriber)->lockForUpdate()->first();
+            $erasure = $this->latestOf($listId, $subscriber);
 
             // Null when forgetDone() deleted it since: written again
             if ($erasure instanceof PendingErasureModel) {
@@ -95,6 +97,21 @@ final readonly class PendingErasures
         }
 
         throw new RuntimeException('Newsletter: an erasure could not be written down');
+    }
+
+    /**
+     * One written down before the application key changed carries another fingerprint, so the unique
+     * index would let the same address in twice. Nothing is asked while the site keeps one key alone.
+     */
+    private function signedWithAKeyBefore(string $listId, SubscriberHash $subscriber): ?PendingErasureModel
+    {
+        return count(SubscriberFingerprint::everyOneOf($subscriber)) > 1 ? $this->latestOf($listId, $subscriber) : null;
+    }
+
+    /** Locked. There may be one for each key when the one before was missing for a while. */
+    private function latestOf(string $listId, SubscriberHash $subscriber): ?PendingErasureModel
+    {
+        return $this->of($listId, $subscriber)->orderByDesc('asked_ms')->lockForUpdate()->first();
     }
 
     private function registerAgain(PendingErasureModel $erasure, SubscriberHash $subscriber, int $askedMs): ErasureRegistration
@@ -174,7 +191,7 @@ final readonly class PendingErasures
     public function erasedSince(#[SensitiveParameter] SubscriberHash $subscriber, int $milliseconds): bool
     {
         return PendingErasureModel::query()
-            ->where('fingerprint', SubscriberFingerprint::of($subscriber))
+            ->whereIn('fingerprint', SubscriberFingerprint::everyOneOf($subscriber))
             ->where('asked_ms', '>=', $milliseconds)
             ->exists();
     }
@@ -197,49 +214,77 @@ final readonly class PendingErasures
     }
 
     /**
-     * Those only somebody can sort out (the key, the list), and those that failed for a day.
-     *
-     * @return Builder<PendingErasureModel>
+     * Read now and never kept here: this service may live as long as a worker does.
      */
-    public function overdue(): Builder
+    public function waiting(): WaitingErasures
     {
-        return PendingErasureModel::query()->waiting()->whereNotNull('last_failure')
-            ->where(fn (Builder $query): Builder => $query
-                ->whereIn('last_failure', self::NEEDS_SOMEBODY)
-                ->orWhere('pending_since', '<=', $this->stored(Carbon::now()->subHours(self::HOURS_BEFORE_OVERDUE))));
-    }
-
-    public function summary(): PendingErasuresSummary
-    {
-        $latest = PendingErasureModel::query()->waiting()->whereNotNull('last_failure')->orderByDesc('last_attempt_at')->first();
-
-        return new PendingErasuresSummary(
-            waiting: PendingErasureModel::query()->waiting()->count(),
-            overdue: $this->overdue()->count(),
-            since: PendingErasureModel::query()->waiting()->orderBy('pending_since')->first()?->pending_since,
-            lastFailure: $latest?->last_failure,
-        );
+        return $this->asTheyAre(PendingErasureModel::query()->waiting()->orderBy('pending_since')->get());
     }
 
     /**
      * The administration says they are deleted. Only the ones it was shown, and only while they are
-     * overdue: never one a passing failure would have sorted out.
+     * overdue: never one a passing failure would have sorted out, nor one that cannot be read.
      *
      * @param  list<string>  $ids
      * @return array<string, string> Why each one given up was still waiting, by id
      */
     public function giveUpOn(array $ids): array
     {
-        return DB::transaction(function () use ($ids): array {
-            $reasons = [];
+        return DB::transaction(fn (): array => $this->countAsDeleted(
+            $this->held($ids)->overdue,
+            static fn (PendingErasureModel $erasure): string => $erasure->last_failure->value ?? '',
+        ));
+    }
 
-            foreach ($this->overdue()->whereKey($ids)->lockForUpdate()->get() as $erasure) {
-                $reasons[$erasure->id] = $erasure->last_failure->value ?? '';
-                $erasure->fill(['subscriber_hash' => null, 'completed_at' => Carbon::now()])->save();
-            }
+    /**
+     * Somebody deleted them by hand. Only the ones it was shown, and only while they cannot be read: with
+     * the key before back in place the site does it by itself.
+     *
+     * @param  list<string>  $ids
+     * @return array<string, string> Why each one given up was still waiting, by id
+     */
+    public function giveUpOnUnreadable(array $ids): array
+    {
+        return DB::transaction(fn (): array => $this->countAsDeleted(
+            $this->held($ids)->unreadable,
+            static fn (): string => ConnectionFailure::UnreadableRecord->value,
+        ));
+    }
 
-            return $reasons;
-        });
+    /**
+     * @param  Collection<int, PendingErasureModel>  $erasures
+     * @param  Closure(PendingErasureModel): string  $reason
+     * @return array<string, string>
+     */
+    private function countAsDeleted(Collection $erasures, Closure $reason): array
+    {
+        $reasons = [];
+
+        foreach ($erasures as $erasure) {
+            $reasons[$erasure->id] = $reason($erasure);
+            $erasure->fill(['subscriber_hash' => null, 'completed_at' => Carbon::now()])->save();
+        }
+
+        return $reasons;
+    }
+
+    /**
+     * Those still waiting among them, locked until the transaction ends.
+     *
+     * @param  list<string>  $ids
+     */
+    private function held(array $ids): WaitingErasures
+    {
+        return $this->asTheyAre(PendingErasureModel::query()->waiting()->whereKey($ids)->lockForUpdate()->get());
+    }
+
+    /**
+     * @param  Collection<int, PendingErasureModel>  $erasures
+     */
+    private function asTheyAre(Collection $erasures): WaitingErasures
+    {
+        // The copy of this request or job: one that cannot be read has no key, and is logged once
+        return new WaitingErasures($erasures, fn (): bool => $this->settings->get()->apiKey instanceof MailchimpApiKey);
     }
 
     public function forgetDone(): void
@@ -256,7 +301,7 @@ final readonly class PendingErasures
     {
         return PendingErasureModel::query()
             ->where('list_id', $listId)
-            ->where('fingerprint', SubscriberFingerprint::of($subscriber));
+            ->whereIn('fingerprint', SubscriberFingerprint::everyOneOf($subscriber));
     }
 
     private function stored(Carbon $moment): string

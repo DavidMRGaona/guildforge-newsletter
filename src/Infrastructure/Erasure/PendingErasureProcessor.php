@@ -7,10 +7,8 @@ namespace Modules\Newsletter\Infrastructure\Erasure;
 use App\Application\Services\TimezoneServiceInterface;
 use Closure;
 use Illuminate\Contracts\Cache\LockTimeoutException;
-use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
-use InvalidArgumentException;
 use Modules\Newsletter\Application\Services\NewsletterProviderFactoryInterface;
 use Modules\Newsletter\Application\Services\NewsletterSettingsRepositoryInterface;
 use Modules\Newsletter\Application\Services\SubscriberDataInterface;
@@ -57,14 +55,17 @@ final readonly class PendingErasureProcessor
      */
     public function finish(string $id): ?ConnectionFailure
     {
-        $fingerprint = PendingErasureModel::query()->waiting()->whereKey($id)->value('fingerprint');
+        $erasure = PendingErasureModel::query()->waiting()->find($id);
 
-        if (! is_string($fingerprint)) {
+        if (! $erasure instanceof PendingErasureModel) {
             return null;
         }
 
+        $subscriber = $erasure->subscriber();
+
         try {
-            return SubscriberLock::hold($fingerprint, fn (): ?ConnectionFailure => $this->finishHeld($id));
+            // Signed with the key of now, as every sign-up is: the one written down may be older
+            return SubscriberLock::hold($subscriber instanceof SubscriberHash ? SubscriberFingerprint::of($subscriber) : $erasure->fingerprint, fn (): ?ConnectionFailure => $this->finishHeld($id));
         } catch (LockTimeoutException) {
             // Somebody else is with this address: not an attempt, and it may be over in a moment
             return ConnectionFailure::RequestFailed;
@@ -162,9 +163,9 @@ final readonly class PendingErasureProcessor
     private function erase(PendingErasureModel $erasure): ?ConnectionFailure
     {
         return $this->ask(static function (SubscriberDataInterface $data) use ($erasure): ?ConnectionFailure {
-            try {
-                $subscriber = SubscriberHash::fromStored((string) $erasure->subscriber_hash);
-            } catch (DecryptException|InvalidArgumentException) {
+            $subscriber = $erasure->subscriber();
+
+            if (! $subscriber instanceof SubscriberHash) {
                 return ConnectionFailure::UnreadableRecord;
             }
 

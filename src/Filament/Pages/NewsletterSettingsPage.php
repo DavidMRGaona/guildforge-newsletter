@@ -24,13 +24,14 @@ use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Modules\Newsletter\Application\DTOs\ConnectionCheckResultDTO;
 use Modules\Newsletter\Application\DTOs\NewsletterSettings;
-use Modules\Newsletter\Application\DTOs\PendingErasuresSummary;
 use Modules\Newsletter\Application\Services\NewsletterProviderFactoryInterface;
 use Modules\Newsletter\Application\Services\NewsletterSettingsRepositoryInterface;
 use Modules\Newsletter\Application\Services\SubscribeFailureCounterInterface;
@@ -39,6 +40,8 @@ use Modules\Newsletter\Domain\Enums\NewsletterProviderName;
 use Modules\Newsletter\Domain\ValueObjects\ConnectionCheck;
 use Modules\Newsletter\Domain\ValueObjects\MailchimpApiKey;
 use Modules\Newsletter\Infrastructure\Erasure\PendingErasures;
+use Modules\Newsletter\Infrastructure\Erasure\WaitingErasures;
+use Modules\Newsletter\Infrastructure\Persistence\Eloquent\Models\PendingErasureModel;
 use Modules\Newsletter\Infrastructure\Services\ConnectionHealth;
 use SensitiveParameter;
 
@@ -93,6 +96,9 @@ final class NewsletterSettingsPage extends Page implements HasForms
      */
     #[Locked]
     public array $erasuresToGiveUp = [];
+
+    /** Read once per request: not public, so it never travels to the browser nor outlives the request */
+    private ?WaitingErasures $erasures = null;
 
     public static function getNavigationLabel(): string
     {
@@ -155,12 +161,19 @@ final class NewsletterSettingsPage extends Page implements HasForms
                     ->status('warning')
                     ->visible(fn (): bool => $this->refusedStreak() >= ConnectionHealth::FAILURES_BEFORE_REJECTION_NOTICE),
 
-                Section::make(fn (): string => trans_choice('newsletter::messages.erasures.panel.heading', $this->erasures()->waiting, ['count' => $this->erasures()->waiting]))
+                Section::make(fn (): string => trans_choice('newsletter::messages.erasures.panel.heading', $this->erasures()->all->count(), ['count' => $this->erasures()->all->count()]))
                     ->description(fn (): string => $this->erasuresDescription())
                     ->icon('heroicon-o-exclamation-triangle')
                     ->iconColor('warning')
-                    ->visible(fn (): bool => $this->erasures()->waiting > 0)
+                    ->visible(fn (): bool => $this->erasures()->all->isNotEmpty())
                     ->schema([
+                        Callout::make(fn (): string => $this->unreadableText('heading'))
+                            ->description(fn (): string => $this->unreadableText('body'))
+                            ->status('danger')
+                            ->key('unreadable_erasures')
+                            ->actions([$this->deletedByHandAction()])
+                            ->visible(fn (): bool => $this->erasures()->unreadable->isNotEmpty())
+                            ->columnSpanFull(),
                         Actions::make([
                             $this->retryErasuresAction(),
                             $this->giveUpErasuresAction(),
@@ -269,39 +282,68 @@ final class NewsletterSettingsPage extends Page implements HasForms
     }
 
     /**
-     * For when they can no longer be deleted by the site (the account is gone, the application key
-     * changed). It cannot be undone: the only thing that says whom to delete is forgotten.
+     * For when the site can no longer delete them (the account or the list is gone). The ones that
+     * cannot be read have their own (deletedByHandAction()).
      */
     private function giveUpErasuresAction(): Action
     {
-        return Action::make('giveUpErasures')
-            ->label(__('newsletter::messages.erasures.panel.give_up'))
+        return $this->countAsDeletedAction(
+            Action::make('giveUpErasures')
+                ->label(__('newsletter::messages.erasures.panel.give_up'))
+                ->modalHeading(fn (): string => $this->givenUpText('give_up_heading'))
+                ->modalDescription(__('newsletter::messages.erasures.panel.give_up_description')),
+            static fn (WaitingErasures $erasures): Collection => $erasures->overdue,
+            static fn (PendingErasures $erasures, array $ids): array => $erasures->giveUpOn($ids),
+        );
+    }
+
+    /**
+     * For the ones the callout tells whoever reads it to delete by hand, and only for them.
+     */
+    private function deletedByHandAction(): Action
+    {
+        return $this->countAsDeletedAction(
+            Action::make('deletedByHand')
+                ->label(fn (): string => $this->unreadableText('button'))
+                ->modalHeading(fn (): string => $this->givenUpText('unreadable_dialog_heading'))
+                ->modalDescription(fn (): string => $this->givenUpText('unreadable_dialog_description')),
+            static fn (WaitingErasures $erasures): Collection => $erasures->unreadable,
+            static fn (PendingErasures $erasures, array $ids): array => $erasures->giveUpOnUnreadable($ids),
+        );
+    }
+
+    /**
+     * It cannot be undone: the only thing that says whom to delete is forgotten. So it asks for the box,
+     * and it reaches only the ones there were when the dialog opened, which are the ones it counts.
+     *
+     * @param  Closure(WaitingErasures): Collection<int, PendingErasureModel>  $which
+     * @param  Closure(PendingErasures, list<string>): array<string, string>  $giveUp
+     */
+    private function countAsDeletedAction(Action $action, Closure $which, Closure $giveUp): Action
+    {
+        return $action
             ->icon('heroicon-o-check-circle')
             ->color('danger')
             ->outlined()
-            ->visible(fn (): bool => $this->erasures()->overdue > 0)
+            ->visible(fn (): bool => $which($this->erasures())->isNotEmpty())
             ->requiresConfirmation()
-            // The ones there are when it opens: the dialog counts them and only they are given up
-            ->mountUsing(function (Schema $schema): void {
-                /** @var list<string> $ids */
-                $ids = app(PendingErasures::class)->overdue()->pluck('id')->all();
-                $this->erasuresToGiveUp = $ids;
+            ->mountUsing(function (Schema $schema) use ($which): void {
+                $this->erasuresToGiveUp = array_values($which($this->erasures())->map(static fn (PendingErasureModel $erasure): string => $erasure->id)->all());
                 $schema->fill();
             })
-            ->modalHeading(fn (): string => trans_choice('newsletter::messages.erasures.panel.give_up_heading', count($this->erasuresToGiveUp), ['count' => count($this->erasuresToGiveUp)]))
-            ->modalDescription(__('newsletter::messages.erasures.panel.give_up_description'))
-            ->modalSubmitActionLabel(__('newsletter::messages.erasures.panel.give_up'))
+            ->modalSubmitActionLabel(static fn (Action $action): string|Htmlable|null => $action->getLabel())
             ->schema([
                 Checkbox::make('confirmation')
                     ->label(__('newsletter::messages.erasures.panel.give_up_confirmation'))
                     ->accepted()
                     ->required(),
             ])
-            ->action(function (): void {
+            ->action(function () use ($giveUp): void {
                 abort_unless(self::canAccess(), 403);
 
-                $reasons = app(PendingErasures::class)->giveUpOn($this->erasuresToGiveUp);
+                $reasons = $giveUp(app(PendingErasures::class), $this->erasuresToGiveUp);
                 $this->erasuresToGiveUp = [];
+                $this->erasures = null;
 
                 if ($reasons !== []) {
                     // Id => reason: never whose they were, which nothing here knows
@@ -318,20 +360,48 @@ final class NewsletterSettingsPage extends Page implements HasForms
             });
     }
 
-    private function erasures(): PendingErasuresSummary
+    private function givenUpText(string $key): string
     {
-        return app(PendingErasures::class)->summary();
+        return trans_choice('newsletter::messages.erasures.panel.'.$key, count($this->erasuresToGiveUp), ['count' => count($this->erasuresToGiveUp)]);
+    }
+
+    private function erasures(): WaitingErasures
+    {
+        return $this->erasures ??= app(PendingErasures::class)->waiting();
+    }
+
+    /**
+     * How many, between which days and on which lists: all that is left to look for them by hand.
+     */
+    private function unreadableText(string $part): string
+    {
+        $erasures = $this->erasures()->unreadable;
+        $timezone = app(TimezoneServiceInterface::class);
+        // The oldest first
+        $days = collect([$erasures->first(), $erasures->last()])->filter()
+            ->map(static fn (PendingErasureModel $erasure): string => $timezone->format($erasure->pending_since, 'd/m/Y'))
+            ->unique();
+
+        return trans_choice('newsletter::messages.erasures.panel.unreadable_'.$part, $erasures->count(), [
+            'count' => $erasures->count(),
+            'when' => __('newsletter::messages.erasures.panel.unreadable_'.($days->count() > 1 ? 'between' : 'on'), [
+                'from' => (string) $days->first(),
+                'until' => (string) $days->last(),
+            ]),
+            'lists' => $erasures->pluck('list_id')->unique()->implode(', '),
+        ]);
     }
 
     private function erasuresDescription(): string
     {
-        $summary = $this->erasures();
+        $since = $this->erasures()->all->first()?->pending_since;
+        $failure = $this->erasures()->lastFailure();
         $text = __('newsletter::messages.erasures.panel.since', [
-            'date' => $summary->since instanceof DateTimeInterface ? app(TimezoneServiceInterface::class)->format($summary->since) : '',
+            'date' => $since instanceof DateTimeInterface ? app(TimezoneServiceInterface::class)->format($since) : '',
         ]);
 
-        return $summary->lastFailure instanceof ConnectionFailure
-            ? $text.' '.__('newsletter::messages.erasures.panel.reason', ['reason' => $this->failureText($summary->lastFailure)])
+        return $failure instanceof ConnectionFailure
+            ? $text.' '.__('newsletter::messages.erasures.panel.reason', ['reason' => $this->failureText($failure)])
             : $text;
     }
 
@@ -401,6 +471,8 @@ final class NewsletterSettingsPage extends Page implements HasForms
             // Another list has another form: never the one of the list before
             signupUrl: $result->signupUrl ?? ($stored->listId === $listId ? $stored->signupUrl : null),
         ));
+
+        $this->erasures = null;
 
         // The key goes back to an empty field: it is never shown again
         $this->hasStoredKey = true;

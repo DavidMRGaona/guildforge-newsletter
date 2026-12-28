@@ -16,6 +16,7 @@ use App\Application\Modules\DTOs\SlotRegistrationDTO;
 use App\Application\PersonalData\Contracts\PersonalDataSourceInterface;
 use App\Domain\Events\RegistrationFieldsSubmitted;
 use App\Domain\Events\UserEmailVerified;
+use App\Domain\Modules\Enums\ModuleRemoval;
 use App\Modules\ModuleServiceProvider;
 use Filament\Pages\Page;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -41,6 +42,7 @@ use Modules\Newsletter\Filament\SiteBlocks\SubscribeSiteBlock;
 use Modules\Newsletter\Infrastructure\Analytics\NewsletterUsageEvents;
 use Modules\Newsletter\Infrastructure\Knowledge\NewsletterAvailableCapability;
 use Modules\Newsletter\Infrastructure\Legal\NewsletterPolicyPieces;
+use Modules\Newsletter\Infrastructure\Persistence\Eloquent\Models\PendingErasureModel;
 use Modules\Newsletter\Infrastructure\PersonalData\RegistrationChoicePersonalDataSource;
 use Modules\Newsletter\Infrastructure\PersonalData\SubscriptionPersonalDataSource;
 use Modules\Newsletter\Infrastructure\Providers\ConfiguredNewsletterProvider;
@@ -125,6 +127,22 @@ final class NewsletterServiceProvider extends ModuleServiceProvider
     public function registerPersonalDataSources(): array
     {
         return [SubscriptionPersonalDataSource::class, RegistrationChoicePersonalDataSource::class];
+    }
+
+    /**
+     * Who the provider still has to be asked to delete, told before the module is turned off or
+     * uninstalled (core#1379). Also asked of a module that is off, on a provider never booted: the
+     * table and the translations only. One that cannot be read counts too, since it waits all the same.
+     *
+     * @return list<string>
+     */
+    public function warningsBeforeRemoval(ModuleRemoval $removal): array
+    {
+        $waiting = PendingErasureModel::query()->waiting()->count();
+
+        return $waiting === 0
+            ? []
+            : [trans_choice('newsletter::messages.erasures.removal.'.$removal->value, $waiting, ['count' => $waiting])];
     }
 
     /**

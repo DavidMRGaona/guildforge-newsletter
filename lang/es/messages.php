@@ -64,7 +64,7 @@ return [
             'list_not_found' => 'Falta elegir la lista o ya no existe en la cuenta.',
             'request_failed' => 'Mailchimp ha rechazado la petición.',
             'not_configured' => 'Faltan la clave de API o la lista.',
-            'unreadable_record' => 'No se puede leer a quién había que borrar porque cambió la clave de la aplicación. Hay que borrarlo a mano en Mailchimp.',
+            'unreadable_record' => 'Cambió la clave de la aplicación y la web ya no puede decir a quién hay que borrar. Los ajustes del boletín explican qué hacer.',
             'impersonation' => 'No se llama a Mailchimp mientras impersonas a otra cuenta.',
         ],
 
@@ -109,12 +109,25 @@ return [
         'notice' => '{1} Queda :count persona por borrar en Mailchimp|[2,*] Quedan :count personas por borrar en Mailchimp',
         'mail' => [
             'body' => '{1} Se han borrado los datos de :count persona en la web, pero Mailchimp todavía la guarda en la lista del boletín.|[2,*] Se han borrado los datos de :count personas en la web, pero Mailchimp todavía las guarda en la lista del boletín.',
-            'hint' => 'La web lo intenta cada hora. Si no se resuelve solo, revisa la clave y la lista en los ajustes del boletín.',
+            'hint' => 'La web lo intenta cada hora. Si no se resuelve solo, abre los ajustes del boletín: allí se dice qué falta.',
+        ],
+        // The keys are the values of the core's ModuleRemoval
+        'removal' => [
+            'disable' => '{1} Queda :count persona por borrar en Mailchimp. Mientras el módulo esté deshabilitado, la web no la borrará ni avisará de que sigue pendiente. Volverá a intentarlo cuando lo habilites de nuevo.|[2,*] Quedan :count personas por borrar en Mailchimp. Mientras el módulo esté deshabilitado, la web no las borrará ni avisará de que siguen pendientes. Volverá a intentarlo cuando lo habilites de nuevo.',
+            'uninstall_keeping_data' => '{1} Queda :count persona por borrar en Mailchimp. Seguirá anotada, pero la web no volverá a intentarlo hasta que instales y habilites otra vez el módulo. Si no piensas hacerlo, cancela, habilítalo y mira en Sistema, Configuración, Boletín qué falta para borrarla.|[2,*] Quedan :count personas por borrar en Mailchimp. Seguirán anotadas, pero la web no volverá a intentarlo hasta que instales y habilites otra vez el módulo. Si no piensas hacerlo, cancela, habilítalo y mira en Sistema, Configuración, Boletín qué falta para borrarlas.',
+            'uninstall_deleting_data' => '{1} Queda :count persona por borrar en Mailchimp. Si borras los datos del módulo, se pierde esa anotación y la web ya no volverá a intentarlo. Para evitarlo, cancela, habilita el módulo y mira en Sistema, Configuración, Boletín qué falta para borrarla. Si ya no usas Mailchimp, borra allí todas las audiencias que hayas usado con la web.|[2,*] Quedan :count personas por borrar en Mailchimp. Si borras los datos del módulo, se pierden esas anotaciones y la web ya no volverá a intentarlo. Para evitarlo, cancela, habilita el módulo y mira en Sistema, Configuración, Boletín qué falta para borrarlas. Si ya no usas Mailchimp, borra allí todas las audiencias que hayas usado con la web.',
         ],
         'panel' => [
             'heading' => '{1} Queda :count persona por borrar en Mailchimp|[2,*] Quedan :count personas por borrar en Mailchimp',
             'since' => 'Sus datos ya se han borrado en la web. La más antigua espera desde el :date. La web lo intenta cada hora.',
             'reason' => 'Último intento: :reason',
+            'unreadable_heading' => '{1} Hay :count persona que la web no puede borrar ahora|[2,*] Hay :count personas que la web no puede borrar ahora',
+            'unreadable_on' => 'el :from',
+            'unreadable_between' => 'entre el :from y el :until',
+            'unreadable_body' => '{1} Cambió la clave de la aplicación y la web ya no puede decir quién es. Si quien lleva el servidor conserva la clave anterior, puede añadirla y la web lo intentará otra vez. Si no, hay que encontrarla y borrarla a mano en Mailchimp. Sus datos se borraron de la web :when. Identificador de la audiencia: :lists. La ayuda de esta página explica cómo buscarla. No pulses "Ya la he borrado a mano" sin haberla encontrado.|[2,*] Cambió la clave de la aplicación y la web ya no puede decir quiénes son. Si quien lleva el servidor conserva la clave anterior, puede añadirla y la web lo intentará otra vez. Si no, hay que encontrarlas y borrarlas a mano en Mailchimp. Sus datos se borraron de la web :when. Identificador de la audiencia: :lists. La ayuda de esta página explica cómo buscarlas. No pulses "Ya las he borrado a mano" sin haberlas encontrado a todas.',
+            'unreadable_button' => '{1} Ya la he borrado a mano|[0,*] Ya las he borrado a mano',
+            'unreadable_dialog_heading' => '{1} ¿Has borrado a mano a :count persona?|[0,*] ¿Has borrado a mano a :count personas?',
+            'unreadable_dialog_description' => '{1} La web dejará de contarla como pendiente y no podrá volver a intentarlo, aunque aparezca la clave anterior. Si no la has encontrado, cancela y seguirá pendiente. Las demás personas pendientes siguen igual.|[0,*] La web dejará de contarlas como pendientes y no podrá volver a intentarlo, aunque aparezca la clave anterior. Si te falta alguna por encontrar, cancela y seguirán pendientes. Las demás personas pendientes siguen igual.',
             'retry' => 'Reintentar ahora',
             'retrying' => 'Se está intentando otra vez',
             'retrying_body' => 'Vuelve a abrir la página en unos minutos para ver si queda alguien.',

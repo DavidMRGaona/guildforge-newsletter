@@ -64,7 +64,7 @@ return [
             'list_not_found' => 'No list is chosen, or it no longer exists in the account.',
             'request_failed' => 'Mailchimp refused the request.',
             'not_configured' => 'The API key or the list is missing.',
-            'unreadable_record' => 'Who had to be deleted cannot be read because the application key changed. They have to be deleted by hand in Mailchimp.',
+            'unreadable_record' => 'The application key changed and the site can no longer tell who has to be deleted. The newsletter settings explain what to do.',
             'impersonation' => 'Mailchimp is not called while you impersonate another account.',
         ],
 
@@ -109,12 +109,25 @@ return [
         'notice' => '{1} :count person still has to be deleted from Mailchimp|[2,*] :count people still have to be deleted from Mailchimp',
         'mail' => [
             'body' => '{1} The data of :count person was erased from the site, but Mailchimp still keeps them on the newsletter list.|[2,*] The data of :count people was erased from the site, but Mailchimp still keeps them on the newsletter list.',
-            'hint' => 'The site tries every hour. If it does not sort itself out, check the key and the list in the newsletter settings.',
+            'hint' => 'The site tries every hour. If it does not sort itself out, open the newsletter settings: they say what is missing.',
+        ],
+        // The keys are the values of the core's ModuleRemoval
+        'removal' => [
+            'disable' => '{1} :count person still has to be deleted from Mailchimp. While the module is disabled, the site will not delete them nor remind you that they are still waiting. It will try again once you enable it.|[2,*] :count people still have to be deleted from Mailchimp. While the module is disabled, the site will not delete them nor remind you that they are still waiting. It will try again once you enable it.',
+            'uninstall_keeping_data' => '{1} :count person still has to be deleted from Mailchimp. They stay on record, but the site will not try again until you install and enable the module again. If you do not plan to, cancel, enable it and look in System, Settings, Newsletter for what is missing to delete them.|[2,*] :count people still have to be deleted from Mailchimp. They stay on record, but the site will not try again until you install and enable the module again. If you do not plan to, cancel, enable it and look in System, Settings, Newsletter for what is missing to delete them.',
+            'uninstall_deleting_data' => '{1} :count person still has to be deleted from Mailchimp. If you delete the module\'s data, that record is lost and the site will not try again. To avoid it, cancel, enable the module and look in System, Settings, Newsletter for what is missing to delete them. If you no longer use Mailchimp, delete there every audience you have used with the site.|[2,*] :count people still have to be deleted from Mailchimp. If you delete the module\'s data, those records are lost and the site will not try again. To avoid it, cancel, enable the module and look in System, Settings, Newsletter for what is missing to delete them. If you no longer use Mailchimp, delete there every audience you have used with the site.',
         ],
         'panel' => [
             'heading' => '{1} :count person still has to be deleted from Mailchimp|[2,*] :count people still have to be deleted from Mailchimp',
             'since' => 'Their data is already erased from the site. The oldest one has been waiting since :date. The site tries every hour.',
             'reason' => 'Last attempt: :reason',
+            'unreadable_heading' => '{1} There is :count person the site cannot delete right now|[2,*] There are :count people the site cannot delete right now',
+            'unreadable_on' => 'on :from',
+            'unreadable_between' => 'between :from and :until',
+            'unreadable_body' => '{1} The application key changed and the site can no longer tell who they are. If whoever runs the server keeps the previous key, they can add it and the site will try again. Otherwise they have to be found and deleted by hand in Mailchimp. Their data was erased from the site :when. Audience ID: :lists. The help of this page explains how to look for them. Do not press "I have deleted them by hand" without having found them.|[2,*] The application key changed and the site can no longer tell who they are. If whoever runs the server keeps the previous key, they can add it and the site will try again. Otherwise they have to be found and deleted by hand in Mailchimp. Their data was erased from the site :when. Audience ID: :lists. The help of this page explains how to look for them. Do not press "I have deleted them by hand" without having found them all.',
+            'unreadable_button' => '{1} I have deleted them by hand|[0,*] I have deleted them by hand',
+            'unreadable_dialog_heading' => '{1} Have you deleted :count person by hand?|[0,*] Have you deleted :count people by hand?',
+            'unreadable_dialog_description' => '{1} The site will no longer count them as waiting and will not be able to try again, even if the previous key turns up. If you have not found them, cancel and they will keep waiting. Anybody else still waiting stays as they are.|[0,*] The site will no longer count them as waiting and will not be able to try again, even if the previous key turns up. If you have not found them all, cancel and they will keep waiting. Anybody else still waiting stays as they are.',
             'retry' => 'Try again now',
             'retrying' => 'Trying again',
             'retrying_body' => 'Open the page again in a few minutes to see whether anybody is left.',

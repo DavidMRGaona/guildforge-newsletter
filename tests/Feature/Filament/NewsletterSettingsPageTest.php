@@ -13,6 +13,7 @@ use App\Infrastructure\Persistence\Eloquent\Models\RoleModel;
 use App\Infrastructure\Persistence\Eloquent\Models\UserModel;
 use DateTimeImmutable;
 use Filament\Actions\Testing\TestAction;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Console\QueuedCommand;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
@@ -34,11 +35,14 @@ use Modules\Newsletter\Filament\Pages\NewsletterSettingsPage;
 use Modules\Newsletter\Infrastructure\Erasure\PendingErasures;
 use Modules\Newsletter\Infrastructure\Persistence\Eloquent\Models\PendingErasureModel;
 use Modules\Newsletter\NewsletterServiceProvider;
+use Modules\Newsletter\Tests\Support\ChangesApplicationKey;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\Modules\ModuleTestCase;
 
 final class NewsletterSettingsPageTest extends ModuleTestCase
 {
+    use ChangesApplicationKey;
+
     private const string KEY = 'fakemailchimpkeyfakemailchimpkey-us21';
 
     private const string OTHER_KEY = 'otherfakekeyzzzzotherfakekeyzzzz-us6';
@@ -455,6 +459,104 @@ final class NewsletterSettingsPageTest extends ModuleTestCase
         $this->assertNull(PendingErasureModel::query()->findOrFail($passing)->completed_at);
         $this->assertNull(PendingErasureModel::query()->findOrFail($late)->completed_at);
         $log->shouldHaveReceived('warning')->withArgs(static fn (string $message, array $context = []): bool => ($context['erasures'] ?? null) === [$ana => 'list_not_found']
+            && ($context['actor_id'] ?? '') !== '')->once();
+    }
+
+    /** Only their number, the day and the list: whose they were, nobody knows any more */
+    public function test_the_ones_that_can_no_longer_be_read_are_counted_apart(): void
+    {
+        $this->travelTo('2026-12-12 10:00:00');
+        $this->storeConfigured();
+        $this->waiting('ana@example.com');
+        $this->changeApplicationKey(keepingTheOneBefore: false);
+        $this->storeConfigured();
+        $this->travel(2)->days();
+        $second = $this->waiting('blas@example.com');
+        $this->actingAsPanelAdmin();
+
+        Livewire::test(NewsletterSettingsPage::class)
+            ->assertSee('Quedan 2 personas por borrar en Mailchimp')
+            ->assertSee('Hay 1 persona que la web no puede borrar ahora')
+            ->assertSee('Sus datos se borraron de la web el 12/12/2026. Identificador de la audiencia: '.self::LIST.'. La ayuda de esta página explica cómo buscarla. No pulses "Ya la he borrado a mano" sin haberla encontrado.')
+            ->assertDontSee('Dar por borradas');
+
+        PendingErasureModel::query()->whereKey($second)->update(['subscriber_hash' => null, 'list_id' => 'zz99yy88xx']);
+
+        Livewire::test(NewsletterSettingsPage::class)
+            ->assertSee('Hay 2 personas que la web no puede borrar ahora')
+            ->assertSee('Sus datos se borraron de la web entre el 12/12/2026 y el 14/12/2026. Identificador de la audiencia: '.self::LIST.', zz99yy88xx. La ayuda de esta página explica cómo buscarlas. No pulses "Ya las he borrado a mano" sin haberlas encontrado a todas.');
+    }
+
+    /** Decrypting each one several times made the page slow, and an unreadable key filled the log */
+    public function test_what_waits_and_the_settings_are_read_once_however_many_there_are(): void
+    {
+        $this->storeConfigured();
+        $this->waiting('ana@example.com');
+        $this->changeApplicationKey(keepingTheOneBefore: false);
+        $this->app->forgetScopedInstances();
+        $this->waiting('blas@example.com', ConnectionFailure::NotConfigured);
+        $this->waiting('carla@example.com', ConnectionFailure::NotConfigured);
+        $this->actingAsPanelAdmin();
+        $log = Log::spy();
+        $reads = 0;
+        DB::listen(static function (QueryExecuted $query) use (&$reads): void {
+            $reads += (int) str_contains($query->sql, 'newsletter_pending_erasures');
+        });
+
+        Livewire::test(NewsletterSettingsPage::class)
+            ->assertSee('Hay 1 persona que la web no puede borrar ahora')
+            ->assertSee('Dar por borradas');
+
+        $this->assertSame(1, $reads);
+        $log->shouldHaveReceived('warning')->withArgs(static fn (string $message): bool => str_contains($message, 'the saved API key cannot be read'))->once();
+    }
+
+    /** What was read before giving some up or saving is not what the page draws afterwards */
+    public function test_the_page_shows_what_is_left_after_giving_some_up(): void
+    {
+        $this->storeConfigured();
+        $this->waiting('ana@example.com', ConnectionFailure::ListNotFound);
+        $this->actingAsPanelAdmin();
+
+        Livewire::test(NewsletterSettingsPage::class)
+            ->assertSee('Queda 1 persona por borrar en Mailchimp')
+            ->callAction(TestAction::make('giveUpErasures')->schemaComponent(), ['confirmation' => true])
+            ->assertHasNoFormErrors()
+            ->assertDontSee('por borrar en Mailchimp');
+    }
+
+    /** Whoever deleted by hand the unreadable ones must not lose the others, which are still in Mailchimp */
+    public function test_each_button_counts_as_deleted_only_its_own(): void
+    {
+        $log = Log::spy();
+        $this->storeConfigured();
+        $lost = $this->waiting('ana@example.com', ConnectionFailure::InvalidApiKey);
+        $this->changeApplicationKey(keepingTheOneBefore: false);
+        $this->storeConfigured();
+        $overdue = $this->waiting('blas@example.com', ConnectionFailure::InvalidApiKey);
+        $this->actingAsPanelAdmin();
+        $byHand = TestAction::make('deletedByHand')->schemaComponent('unreadable_erasures');
+
+        $page = Livewire::test(NewsletterSettingsPage::class)->mountAction(TestAction::make('giveUpErasures')->schemaComponent());
+        $this->assertSame([$overdue], $page->get('erasuresToGiveUp'));
+
+        $page = Livewire::test(NewsletterSettingsPage::class)->mountAction($byHand);
+        $instance = $page->instance();
+        $this->assertInstanceOf(NewsletterSettingsPage::class, $instance);
+        $this->assertSame('¿Has borrado a mano a 1 persona?', $instance->getMountedAction()?->getModalHeading());
+        $page->fillForm(['confirmation' => false])->callMountedAction()->assertHasFormErrors(['confirmation']);
+        $this->assertNull(PendingErasureModel::query()->findOrFail($lost)->completed_at);
+
+        // Another one can no longer be read once the dialog is open: it was not among the ones counted
+        $late = $this->waiting('carla@example.com');
+        PendingErasureModel::query()->whereKey($late)->update(['subscriber_hash' => null]);
+        $page->fillForm(['confirmation' => true])->callMountedAction()->assertHasNoFormErrors()->assertNotified('Se ha dado por borrada 1 persona');
+
+        $this->assertNotNull(PendingErasureModel::query()->findOrFail($lost)->completed_at);
+        $this->assertNull(PendingErasureModel::query()->findOrFail($overdue)->completed_at);
+        $this->assertNotNull(PendingErasureModel::query()->findOrFail($overdue)->subscriber_hash);
+        $this->assertNull(PendingErasureModel::query()->findOrFail($late)->completed_at);
+        $log->shouldHaveReceived('warning')->withArgs(static fn (string $message, array $context = []): bool => ($context['erasures'] ?? null) === [$lost => 'unreadable_record']
             && ($context['actor_id'] ?? '') !== '')->once();
     }
 
