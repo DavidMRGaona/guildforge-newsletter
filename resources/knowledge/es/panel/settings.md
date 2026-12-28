@@ -104,7 +104,7 @@ Mientras la clave o la lista no funcionen, nadie podrá descargar una copia de s
 
 Pasa cuando cambia la clave de la aplicación. Los ajustes dicen cuántas personas son, qué días se borraron sus datos de la web y en qué audiencia estaban. Quiénes son ya no pueden decirlo, porque estaba cifrado con la clave anterior.
 
-1. Pregunta a quien lleva el servidor si conserva la clave anterior. Si la añade como clave antigua, la web lo intenta otra vez cada hora y no tienes que hacer nada más.
+1. Pregunta a quien lleva el servidor si conserva la clave anterior. Si la añade como clave antigua, la web lo intenta otra vez cada hora. Si sigue sin conseguirlo, los ajustes del boletín dicen por qué.
 2. Si no la conserva, hay que buscarlas. Estas pistas ayudan, aunque ninguna es segura por sí sola:
    - **Las peticiones de borrado que haya recibido la asociación.** Mira también las de un mes antes, porque desde que alguien se da de baja hasta que se borran sus datos pueden pasar hasta 30 días.
    - **La página Personas → Datos personales**, que solo ve la administración. Dice qué días se borraron allí datos de alguien y quién lo hizo, por si lo recuerda.
@@ -113,7 +113,7 @@ Pasa cuando cambia la clave de la aplicación. Los ajustes dicen cuántas person
 4. Cuando las hayas borrado a todas, pulsa **Ya las he borrado a mano**. Las demás que queden por borrar siguen pendientes.
 
 > [!WARNING]
-> Si no consigues saber quiénes son, no pulses el botón. Seguirán pendientes y la web podrá borrarlas si aparece la clave anterior. Tampoco borres la audiencia entera, porque perderías a todos los suscriptores. Eso solo sirve si ya no usas Mailchimp.
+> Si no consigues saber quiénes son, no pulses el botón. Seguirán pendientes y la web podrá borrarlas si aparece la clave anterior. Mientras tanto te llegará un aviso cada semana. Tampoco borres la audiencia entera, porque perderías a todos los suscriptores. Eso solo sirve si ya no usas Mailchimp.
 
 ### Si vas a deshabilitar o desinstalar el boletín
 

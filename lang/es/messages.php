@@ -109,7 +109,7 @@ return [
         'notice' => '{1} Queda :count persona por borrar en Mailchimp|[2,*] Quedan :count personas por borrar en Mailchimp',
         'mail' => [
             'body' => '{1} Se han borrado los datos de :count persona en la web, pero Mailchimp todavía la guarda en la lista del boletín.|[2,*] Se han borrado los datos de :count personas en la web, pero Mailchimp todavía las guarda en la lista del boletín.',
-            'hint' => 'La web lo intenta cada hora. Si no se resuelve solo, revisa la clave y la lista en los ajustes del boletín.',
+            'hint' => 'La web lo intenta cada hora. Si no se resuelve solo, abre los ajustes del boletín: allí se dice qué falta.',
         ],
         // The keys are the values of the core's ModuleRemoval
         'removal' => [

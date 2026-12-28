@@ -109,7 +109,7 @@ return [
         'notice' => '{1} :count person still has to be deleted from Mailchimp|[2,*] :count people still have to be deleted from Mailchimp',
         'mail' => [
             'body' => '{1} The data of :count person was erased from the site, but Mailchimp still keeps them on the newsletter list.|[2,*] The data of :count people was erased from the site, but Mailchimp still keeps them on the newsletter list.',
-            'hint' => 'The site tries every hour. If it does not sort itself out, check the key and the list in the newsletter settings.',
+            'hint' => 'The site tries every hour. If it does not sort itself out, open the newsletter settings: they say what is missing.',
         ],
         // The keys are the values of the core's ModuleRemoval
         'removal' => [
