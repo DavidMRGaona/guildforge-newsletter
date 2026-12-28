@@ -413,6 +413,47 @@ final class PendingErasuresTest extends ModuleTestCase
         Notification::assertSentToTimes($holder, ErasuresWaitingNotification::class, 2);
     }
 
+    /** Trying says nothing new of one that cannot be read, and the run may stop before reaching it */
+    public function test_one_that_cannot_be_read_is_told_without_waiting_to_be_tried(): void
+    {
+        $holder = $this->holder();
+        $this->unreadable($this->register(self::ANA));
+
+        $this->notices()->tellWhenDue();
+
+        $this->assertSame([[1, ConnectionFailure::UnreadableRecord]], $this->told($holder));
+    }
+
+    /** It may wait for good: what does have a remedy is told anyway, and at once */
+    public function test_one_that_cannot_be_read_never_hides_what_has_a_remedy(): void
+    {
+        $holder = $this->holder();
+        $this->unreadable($this->register(self::ANA));
+        Artisan::call('newsletter:finish-erasures');
+
+        $this->travel(1)->days();
+        $this->mailchimp->lists = ['other1' => []];
+        $this->register(self::BLAS);
+        Artisan::call('newsletter:finish-erasures');
+        Artisan::call('newsletter:finish-erasures');
+        $told = [[1, ConnectionFailure::UnreadableRecord], [2, ConnectionFailure::ListNotFound]];
+        $this->assertSame($told, $this->told($holder));
+
+        // Every week the same, whichever was tried last
+        $this->travel(8)->days();
+        Artisan::call('newsletter:finish-erasures');
+        PendingErasureModel::query()->where('last_failure', ConnectionFailure::UnreadableRecord)->update(['last_attempt_at' => now()->addMinute()]);
+        $told[] = [2, ConnectionFailure::ListNotFound];
+        $this->assertSame($told, $this->told($holder));
+
+        // With the remedy found, the other one is what is left to tell
+        $this->mailchimp->lists = [self::LIST_ID => []];
+        $this->travel(8)->days();
+        Artisan::call('newsletter:finish-erasures');
+        $told[] = [1, ConnectionFailure::UnreadableRecord];
+        $this->assertSame($told, $this->told($holder));
+    }
+
     public function test_a_sign_up_asked_for_before_the_erasure_does_not_bring_the_person_back(): void
     {
         $this->mailchimp->lists[self::LIST_ID] = [];
@@ -536,6 +577,20 @@ final class PendingErasuresTest extends ModuleTestCase
         Http::fake(['*' => Http::sequence()->push(['status' => 404], 404)->push(['title' => 'Invalid Resource'], 400)]);
         $this->subscribe(new SubscribeToNewsletterJob(self::ANA));
         $this->assertSame(0, $this->app->make(SubscribeFailureCounterInterface::class)->current());
+    }
+
+    private function unreadable(string $id): void
+    {
+        DB::table('newsletter_pending_erasures')->where('id', $id)->update(['subscriber_hash' => 'another key']);
+    }
+
+    /**
+     * @return list<array{int, ConnectionFailure}> How many and why, in each notice
+     */
+    private function told(UserModel $holder): array
+    {
+        return array_values(Notification::sent($holder, ErasuresWaitingNotification::class)
+            ->map(static fn (ErasuresWaitingNotification $notice): array => [$notice->waiting, $notice->failure])->all());
     }
 
     private function subscribe(SubscribeToNewsletterJob $job): void

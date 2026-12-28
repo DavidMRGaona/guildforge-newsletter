@@ -13,6 +13,7 @@ use App\Infrastructure\Persistence\Eloquent\Models\RoleModel;
 use App\Infrastructure\Persistence\Eloquent\Models\UserModel;
 use DateTimeImmutable;
 use Filament\Actions\Testing\TestAction;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Console\QueuedCommand;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
@@ -484,6 +485,44 @@ final class NewsletterSettingsPageTest extends ModuleTestCase
         Livewire::test(NewsletterSettingsPage::class)
             ->assertSee('Hay 2 personas que la web no puede borrar ahora')
             ->assertSee('Sus datos se borraron de la web entre el 12/12/2026 y el 14/12/2026. Identificador de la audiencia: '.self::LIST.', zz99yy88xx. La ayuda de esta página explica cómo buscarlas. No pulses "Ya las he borrado a mano" sin haberlas encontrado a todas.');
+    }
+
+    /** Decrypting each one several times made the page slow, and an unreadable key filled the log */
+    public function test_what_waits_and_the_settings_are_read_once_however_many_there_are(): void
+    {
+        $this->storeConfigured();
+        $this->waiting('ana@example.com');
+        $this->changeApplicationKey(keepingTheOneBefore: false);
+        $this->app->forgetScopedInstances();
+        $this->waiting('blas@example.com', ConnectionFailure::NotConfigured);
+        $this->waiting('carla@example.com', ConnectionFailure::NotConfigured);
+        $this->actingAsPanelAdmin();
+        $log = Log::spy();
+        $reads = 0;
+        DB::listen(static function (QueryExecuted $query) use (&$reads): void {
+            $reads += (int) str_contains($query->sql, 'newsletter_pending_erasures');
+        });
+
+        Livewire::test(NewsletterSettingsPage::class)
+            ->assertSee('Hay 1 persona que la web no puede borrar ahora')
+            ->assertSee('Dar por borradas');
+
+        $this->assertSame(1, $reads);
+        $log->shouldHaveReceived('warning')->withArgs(static fn (string $message): bool => str_contains($message, 'the saved API key cannot be read'))->once();
+    }
+
+    /** What was read before giving some up or saving is not what the page draws afterwards */
+    public function test_the_page_shows_what_is_left_after_giving_some_up(): void
+    {
+        $this->storeConfigured();
+        $this->waiting('ana@example.com', ConnectionFailure::ListNotFound);
+        $this->actingAsPanelAdmin();
+
+        Livewire::test(NewsletterSettingsPage::class)
+            ->assertSee('Queda 1 persona por borrar en Mailchimp')
+            ->callAction(TestAction::make('giveUpErasures')->schemaComponent(), ['confirmation' => true])
+            ->assertHasNoFormErrors()
+            ->assertDontSee('por borrar en Mailchimp');
     }
 
     /** Whoever deleted by hand the unreadable ones must not lose the others, which are still in Mailchimp */

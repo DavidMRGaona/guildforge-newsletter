@@ -12,12 +12,10 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Modules\Newsletter\Application\DTOs\PendingErasuresSummary;
 use Modules\Newsletter\Application\DTOs\RegisteredErasure;
 use Modules\Newsletter\Application\Services\NewsletterSettingsRepositoryInterface;
 use Modules\Newsletter\Domain\Enums\ConnectionFailure;
 use Modules\Newsletter\Domain\Enums\ErasureRegistration;
-use Modules\Newsletter\Domain\Exceptions\NewsletterSettingsUnreadableException;
 use Modules\Newsletter\Domain\ValueObjects\MailchimpApiKey;
 use Modules\Newsletter\Domain\ValueObjects\SubscriberHash;
 use Modules\Newsletter\Infrastructure\Persistence\Eloquent\Models\PendingErasureModel;
@@ -41,14 +39,6 @@ final readonly class PendingErasures
 
     /** Hours without success from which somebody is told, when it might still pass by itself */
     public const int HOURS_BEFORE_OVERDUE = 24;
-
-    /** Failures that will not pass by themselves */
-    private const array NEEDS_SOMEBODY = [
-        ConnectionFailure::InvalidApiKey,
-        ConnectionFailure::ListNotFound,
-        ConnectionFailure::NotConfigured,
-        ConnectionFailure::UnreadableRecord,
-    ];
 
     /** Times to write the row again when the cleaning takes it away in between */
     private const int REGISTER_TRIES = 3;
@@ -224,115 +214,11 @@ final readonly class PendingErasures
     }
 
     /**
-     * Those only somebody can sort out (the key, the list, one that cannot be read), and those that
-     * failed for a day.
-     *
-     * @return Collection<int, PendingErasureModel>
+     * Read now and never kept here: this service may live as long as a worker does.
      */
-    public function overdue(): Collection
+    public function waiting(): WaitingErasures
     {
-        return $this->overdueAmong(PendingErasureModel::query()->waiting()->orderBy('pending_since')->get());
-    }
-
-    /**
-     * Why the last one tried among the overdue ones still waits.
-     */
-    public function overdueReason(): ?ConnectionFailure
-    {
-        $configured = $this->isConfigured();
-        $latest = $this->overdue()->sortByDesc('last_attempt_at')->first();
-
-        return $latest instanceof PendingErasureModel ? $this->failureOf($latest, $configured) : null;
-    }
-
-    public function summary(): PendingErasuresSummary
-    {
-        $waiting = PendingErasureModel::query()->waiting()->orderBy('pending_since')->get();
-        $configured = $this->isConfigured();
-        $latest = $waiting->filter($this->isReadable(...))->sortByDesc('last_attempt_at')
-            ->first(fn (PendingErasureModel $erasure): bool => $this->failureOf($erasure, $configured) instanceof ConnectionFailure);
-
-        return new PendingErasuresSummary(
-            waiting: $waiting->count(),
-            since: $waiting->first()?->pending_since,
-            lastFailure: $latest?->last_failure,
-        );
-    }
-
-    /**
-     * @param  Collection<int, PendingErasureModel>  $waiting
-     * @return Collection<int, PendingErasureModel>
-     */
-    private function overdueAmong(Collection $waiting): Collection
-    {
-        $configured = $this->isConfigured();
-        $longAgo = Carbon::now()->subHours(self::HOURS_BEFORE_OVERDUE);
-
-        return $waiting->filter(function (PendingErasureModel $erasure) use ($configured, $longAgo): bool {
-            $failure = $this->failureOf($erasure, $configured);
-
-            return $failure instanceof ConnectionFailure
-                && (in_array($failure, self::NEEDS_SOMEBODY, true) || $erasure->pending_since <= $longAgo);
-        })->values();
-    }
-
-    /**
-     * Why it waits as things are now. What was written down may no longer hold: the application key before
-     * is back, so it can be read again, and so can the key of the provider. Then nothing is known against
-     * it until it is tried again, and the hourly command does it by itself.
-     */
-    private function failureOf(PendingErasureModel $erasure, bool $configured): ?ConnectionFailure
-    {
-        if (! $this->isReadable($erasure)) {
-            return ConnectionFailure::UnreadableRecord;
-        }
-
-        return match ($erasure->last_failure) {
-            ConnectionFailure::UnreadableRecord => null,
-            ConnectionFailure::NotConfigured => $configured ? null : ConnectionFailure::NotConfigured,
-            default => $erasure->last_failure,
-        };
-    }
-
-    private function isConfigured(): bool
-    {
-        try {
-            return $this->settings->current()->apiKey instanceof MailchimpApiKey;
-        } catch (NewsletterSettingsUnreadableException) {
-            return false;
-        }
-    }
-
-    /**
-     * Those that wait and nobody can say any more whose they are: the application key changed and the
-     * site does not keep the one before. Trying again changes nothing.
-     *
-     * @return Collection<int, PendingErasureModel> The oldest first
-     */
-    public function unreadable(): Collection
-    {
-        return PendingErasureModel::query()->waiting()->orderBy('pending_since')->get()
-            ->reject($this->isReadable(...))
-            ->values();
-    }
-
-    /**
-     * The overdue ones whose person is still known: the others are told and given up apart, since
-     * whoever deletes those by hand says nothing about these.
-     *
-     * @return list<string>
-     */
-    public function overdueIds(): array
-    {
-        return $this->idsOf($this->overdue()->filter($this->isReadable(...)));
-    }
-
-    /**
-     * @return list<string>
-     */
-    public function unreadableIds(): array
-    {
-        return $this->idsOf($this->unreadable());
+        return $this->asTheyAre(PendingErasureModel::query()->waiting()->orderBy('pending_since')->get());
     }
 
     /**
@@ -345,7 +231,7 @@ final readonly class PendingErasures
     public function giveUpOn(array $ids): array
     {
         return DB::transaction(fn (): array => $this->countAsDeleted(
-            $this->overdueAmong(PendingErasureModel::query()->waiting()->whereKey($ids)->lockForUpdate()->get())->filter($this->isReadable(...)),
+            $this->held($ids)->overdue,
             static fn (PendingErasureModel $erasure): string => $erasure->last_failure->value ?? '',
         ));
     }
@@ -360,7 +246,7 @@ final readonly class PendingErasures
     public function giveUpOnUnreadable(array $ids): array
     {
         return DB::transaction(fn (): array => $this->countAsDeleted(
-            PendingErasureModel::query()->waiting()->whereKey($ids)->lockForUpdate()->get()->reject($this->isReadable(...)),
+            $this->held($ids)->unreadable,
             static fn (): string => ConnectionFailure::UnreadableRecord->value,
         ));
     }
@@ -382,18 +268,23 @@ final readonly class PendingErasures
         return $reasons;
     }
 
-    private function isReadable(PendingErasureModel $erasure): bool
+    /**
+     * Those still waiting among them, locked until the transaction ends.
+     *
+     * @param  list<string>  $ids
+     */
+    private function held(array $ids): WaitingErasures
     {
-        return $erasure->subscriber() instanceof SubscriberHash;
+        return $this->asTheyAre(PendingErasureModel::query()->waiting()->whereKey($ids)->lockForUpdate()->get());
     }
 
     /**
      * @param  Collection<int, PendingErasureModel>  $erasures
-     * @return list<string>
      */
-    private function idsOf(Collection $erasures): array
+    private function asTheyAre(Collection $erasures): WaitingErasures
     {
-        return array_values($erasures->map(static fn (PendingErasureModel $erasure): string => $erasure->id)->all());
+        // The copy of this request or job: one that cannot be read has no key, and is logged once
+        return new WaitingErasures($erasures, fn (): bool => $this->settings->get()->apiKey instanceof MailchimpApiKey);
     }
 
     public function forgetDone(): void

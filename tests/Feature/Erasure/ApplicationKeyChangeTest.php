@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Newsletter\Tests\Feature\Erasure;
 
+use App\Application\Services\SettingsServiceInterface;
 use DateTimeImmutable;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -62,7 +63,7 @@ final class ApplicationKeyChangeTest extends ModuleTestCase
         $id = $this->register(self::ANA);
         $this->changeKey(keepingTheOneBefore: true);
 
-        $this->assertTrue($this->erasures()->unreadable()->isEmpty());
+        $this->assertTrue($this->erasures()->waiting()->unreadable->isEmpty());
         $this->assertNull($this->processor()->finish($id));
         $this->assertFalse($this->mailchimp->has(self::ANA));
     }
@@ -144,13 +145,13 @@ final class ApplicationKeyChangeTest extends ModuleTestCase
         $this->changeKey(keepingTheOneBefore: false);
         $this->register(self::BLAS);
 
-        $this->assertSame([$lost], $this->erasures()->unreadable()->modelKeys());
+        $this->assertSame([$lost], $this->erasures()->waiting()->unreadable->modelKeys());
 
         $this->assertSame(1, $this->processor()->finishAll());
 
         $this->assertTrue($this->mailchimp->has(self::ANA));
         $this->assertFalse($this->mailchimp->has(self::BLAS));
-        $this->assertSame([$lost], $this->erasures()->unreadable()->modelKeys());
+        $this->assertSame([$lost], $this->erasures()->waiting()->unreadable->modelKeys());
         $this->assertSame(ConnectionFailure::UnreadableRecord, PendingErasureModel::query()->findOrFail($lost)->last_failure);
     }
 
@@ -158,7 +159,7 @@ final class ApplicationKeyChangeTest extends ModuleTestCase
     {
         $this->processor()->finish($this->register(self::ANA));
 
-        $this->assertTrue($this->erasures()->unreadable()->isEmpty());
+        $this->assertTrue($this->erasures()->waiting()->unreadable->isEmpty());
     }
 
     /**
@@ -175,9 +176,9 @@ final class ApplicationKeyChangeTest extends ModuleTestCase
         $this->processor()->finish($lost);
         PendingErasureModel::query()->whereKey($lost)->update(['last_failure' => ConnectionFailure::InvalidApiKey]);
 
-        $this->assertSame([$overdue], $this->erasures()->overdueIds());
+        $this->assertSame([$overdue], $this->erasures()->waiting()->overdue->modelKeys());
         $this->assertSame([$overdue => 'invalid_api_key'], $this->erasures()->giveUpOn([$lost, $overdue]));
-        $this->assertSame([$lost], $this->erasures()->unreadable()->modelKeys());
+        $this->assertSame([$lost], $this->erasures()->waiting()->unreadable->modelKeys());
 
         PendingErasureModel::query()->whereKey($overdue)->update(['subscriber_hash' => Crypt::encryptString(FakeMailchimp::hash(self::BLAS)), 'completed_at' => null]);
         $this->assertSame([$lost => 'unreadable_record'], $this->erasures()->giveUpOnUnreadable([$lost, $overdue]));
@@ -189,7 +190,7 @@ final class ApplicationKeyChangeTest extends ModuleTestCase
         $lost = $this->register(self::ANA);
         $this->changeKey(keepingTheOneBefore: false);
 
-        $this->assertSame([], $this->erasures()->overdueIds());
+        $this->assertSame([], $this->erasures()->waiting()->overdue->modelKeys());
         $this->assertSame([$lost => 'unreadable_record'], $this->erasures()->giveUpOnUnreadable([$lost]));
         $this->assertNotNull(PendingErasureModel::query()->findOrFail($lost)->completed_at);
     }
@@ -200,7 +201,7 @@ final class ApplicationKeyChangeTest extends ModuleTestCase
         $id = $this->register(self::ANA);
         $before = config('app.key');
         $this->changeKey(keepingTheOneBefore: false);
-        $ids = $this->erasures()->unreadable()->modelKeys();
+        $ids = $this->erasures()->waiting()->unreadable->modelKeys();
         $this->assertSame([$id], $ids);
 
         config(['app.previous_keys' => [$before]]);
@@ -234,7 +235,7 @@ final class ApplicationKeyChangeTest extends ModuleTestCase
         }
         $this->processor()->finishAll();
         $this->assertSame($failure, PendingErasureModel::query()->findOrFail($id)->last_failure);
-        $this->assertSame([$id], $this->erasures()->unreadableIds());
+        $this->assertSame([$id], $this->erasures()->waiting()->unreadable->modelKeys());
 
         if ($mailchimpWrittenAgain) {
             config(['app.previous_keys' => [$before]]);
@@ -244,12 +245,12 @@ final class ApplicationKeyChangeTest extends ModuleTestCase
         $this->renewEncrypter();
         $this->travel(2)->days();
 
-        $this->assertSame([], $this->erasures()->unreadableIds());
-        $this->assertSame([], $this->erasures()->overdueIds());
+        $this->assertSame([], $this->erasures()->waiting()->unreadable->modelKeys());
+        $this->assertSame([], $this->erasures()->waiting()->overdue->modelKeys());
         $this->assertSame([], $this->erasures()->giveUpOn([$id]));
         $this->assertSame([], $this->erasures()->giveUpOnUnreadable([$id]));
-        $this->assertNull($this->erasures()->summary()->lastFailure);
-        $this->assertTrue($this->erasures()->overdue()->isEmpty());
+        $this->assertNull($this->erasures()->waiting()->lastFailure());
+        $this->assertNull($this->erasures()->waiting()->reasonToTell());
 
         $this->assertSame(0, $this->processor()->finishAll());
         $this->assertFalse($this->mailchimp->has(self::ANA));
@@ -260,10 +261,12 @@ final class ApplicationKeyChangeTest extends ModuleTestCase
     {
         $id = $this->register(self::ANA);
         DB::table('settings')->where('key', 'module_settings:newsletter')->delete();
+        $this->app->make(SettingsServiceInterface::class)->clearCache();
+        $this->app->forgetScopedInstances();
         $this->processor()->finishAll();
 
-        $this->assertSame([$id], $this->erasures()->overdueIds());
-        $this->assertSame(ConnectionFailure::NotConfigured, $this->erasures()->summary()->lastFailure);
+        $this->assertSame([$id], $this->erasures()->waiting()->overdue->modelKeys());
+        $this->assertSame(ConnectionFailure::NotConfigured, $this->erasures()->waiting()->lastFailure());
     }
 
     /** The reason of the others: the callout says already what happens to these */
@@ -272,7 +275,7 @@ final class ApplicationKeyChangeTest extends ModuleTestCase
         $this->register(self::ANA);
         $this->changeKey(keepingTheOneBefore: false);
         $this->processor()->finishAll();
-        $this->assertNull($this->erasures()->summary()->lastFailure);
+        $this->assertNull($this->erasures()->waiting()->lastFailure());
 
         $overdue = $this->register(self::BLAS);
         $this->mailchimp->failure = 401;
@@ -280,7 +283,7 @@ final class ApplicationKeyChangeTest extends ModuleTestCase
         $this->travel(1)->hours();
         $this->processor()->finishAll();
 
-        $this->assertSame(ConnectionFailure::InvalidApiKey, $this->erasures()->summary()->lastFailure);
+        $this->assertSame(ConnectionFailure::InvalidApiKey, $this->erasures()->waiting()->lastFailure());
     }
 
     public function test_one_broken_by_hand_is_not_read_either(): void
@@ -288,7 +291,7 @@ final class ApplicationKeyChangeTest extends ModuleTestCase
         $id = $this->register(self::ANA);
         DB::table('newsletter_pending_erasures')->update(['subscriber_hash' => null]);
 
-        $this->assertSame([$id], $this->erasures()->unreadable()->modelKeys());
+        $this->assertSame([$id], $this->erasures()->waiting()->unreadable->modelKeys());
     }
 
     /** The key of Mailchimp is encrypted with it too: somebody writes it again */
